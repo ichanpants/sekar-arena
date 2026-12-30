@@ -65,7 +65,7 @@ export const PILLARS = [
 export const PILLAR_IDS = PILLARS.map((p) => p.id);
 export const getPillar = (id) => PILLARS.find((p) => p.id === id);
 
-// Topik sesi: satu pilar (5 soal), atau gabungan semua pilar dalam satu tes.
+// Topik sesi: satu pilar (semua soalnya), atau gabungan semua pilar dalam satu tes.
 // Nilai sesi gabungan tetap dicatat dan dilaporkan per pilar.
 export const MIXES = [
   { id: 'mix10', short: 'Gabungan', name: 'Gabungan lima pilar (10 soal)', perPillar: 2 },
@@ -164,13 +164,10 @@ export const QUESTIONS = {
 /** Soal bawaan. QUESTIONS sendiri diganti isinya oleh soal milik sesi yang sedang dibuka. */
 export const DEFAULT_QUESTIONS = Object.values(QUESTIONS).flatMap((k) => [...k.test, ...k.live]).map((x) => ({ ...x }));
 export function applyQuestions(rows) {
-  const own = new Map(rows.map((r) => [r.id, r]));
-  for (const kinds of Object.values(QUESTIONS)) {
-    for (const list of Object.values(kinds)) {
-      for (const question of list) {
-        const row = own.get(question.id);
-        if (row) { question.text = row.body; question.options = row.options; }
-      }
+  for (const [pillar, kinds] of Object.entries(QUESTIONS)) {
+    for (const kind of Object.keys(kinds)) {
+      kinds[kind] = rows.filter((r) => r.id.startsWith(`${pillar}-${kind[0]}`)).sort((x, y) => x.pos - y.pos)
+        .map((r) => ({ id: r.id, text: r.body, options: r.options }));
     }
   }
 }
@@ -186,8 +183,9 @@ export function getQuestions(topic, kind) {
 /** Remedial memakai bank soal yang belum dibahas: kebalikan dari penilaian akhirnya. */
 export const testKind = (phase, evaluation) => (phase === 'remedial' && evaluation === 'post' ? 'live' : 'test');
 export const findQuestion = (id) => Object.values(QUESTIONS[pillarOf(id)]).flat().find((q) => q.id === id);
-export const testMax = (pillar, topic = pillar) =>
-  getPillar(pillar).weight * getQuestions(topic, 'test').filter((x) => pillarOf(x.id) === pillar).length;
+/** Nilai mentah tertinggi. Pre-test dan kuis live bisa berbeda jumlah soal. */
+export const testMax = (pillar, topic = pillar, kind = 'test') =>
+  getPillar(pillar).weight * getQuestions(topic, kind).filter((x) => pillarOf(x.id) === pillar).length;
 
 // Kunci jawaban hanya ada di database dan folder private/ (tidak ikut dipublikasikan).
 // Untuk mode demo lokal, salin isi private/demo-keys.js ke sini tanpa di-commit.

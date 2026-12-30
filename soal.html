@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
-  <link rel="stylesheet" href="assets/css/theme.css?v=3b88e8a7">
+  <link rel="stylesheet" href="assets/css/theme.css?v=b1a3d8f8">
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 </head>
 <body>
@@ -37,8 +37,10 @@
     <div class="flex flex-wrap items-end gap-3 mt-6">
       <label class="field w-full sm:w-80">Pilar<select id="pillar"></select></label>
       <label class="field w-full sm:w-72">Dipakai untuk<select id="kind"><option value="live">Kuis live</option><option value="test">Pre-test dan post-test</option></select></label>
+      <button type="button" id="add" class="btn btn-primary">Tambah soal</button>
     </div>
-    <p id="use" class="muted text-sm mt-2"></p>
+    <p id="count" class="font-semibold mt-3" role="status"></p>
+    <p id="use" class="muted text-sm mt-1"></p>
     <ol id="list" class="mt-4 space-y-4"></ol>
   </section>
 </main>
@@ -51,21 +53,31 @@
     <div class="flex flex-wrap gap-3"><button class="btn btn-primary">Simpan soal</button><button type="button" id="cancel" class="btn btn-outline">Batal</button></div>
   </form>
 </dialog>
+<dialog id="remove" class="card p-6 w-full max-w-lg" aria-labelledby="remove-title">
+  <h2 id="remove-title" class="text-xl font-bold">Hapus soal ini?</h2>
+  <p id="remove-body" class="mt-3 font-semibold break-words"></p>
+  <p class="mt-2">Soal dihapus permanen dari bank soal. Sesi dan laporan yang sudah ada tidak berubah.</p>
+  <div class="flex flex-wrap gap-3 mt-5"><button type="button" id="remove-yes" class="btn btn-warn">Hapus soal</button><button type="button" id="remove-no" class="btn btn-outline">Batal</button></div>
+</dialog>
 <footer class="footer"><div>
   <p>SEKAR Arena: Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</p>
   <p>Materi dan soal di situs ini untuk keperluan edukasi, bukan pernyataan resmi atau nasihat keuangan. Ketentuan yang berlaku mengacu pada <a class="link" href="https://www.bi.go.id" target="_blank" rel="noopener">bi.go.id</a>. Nama tampilan, jawaban, dan nilai peserta disimpan untuk rekap kegiatan.</p>
   <p><strong>© 2026 KPwBI Jember. Hak cipta dilindungi.</strong></p>
 </div></footer>
 <script type="module">
-  import { PILLARS, getPillar } from './assets/js/data-modules.js?v=3b88e8a7';
-  import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js?v=3b88e8a7';
-  import { getApi } from './assets/js/supabase-client.js?v=3b88e8a7';
+  import { PILLARS, getPillar } from './assets/js/data-modules.js?v=b1a3d8f8';
+  import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js?v=b1a3d8f8';
+  import { getApi } from './assets/js/supabase-client.js?v=b1a3d8f8';
 
   markDemo();
   const api = await getApi();
   const LETTERS = ['A', 'B', 'C', 'D'];
   let bank = [];
-  let editing = null;
+  const MIN = 5; // batas bawah dan atas sama dengan supabase/tambah-soal.sql
+  const MAX = 30;
+  const GOOD = 10;
+  let editing = null; // null berarti soal baru
+  let removing = null;
   const USE = {
     live: 'Juga dipakai untuk remedial bila sesi memakai post-test.',
     test: 'Juga dipakai untuk remedial bila sesi memakai kuis live.',
@@ -76,9 +88,12 @@
 
   function paint() {
     const kind = $('#kind').value;
-    $('#use').textContent = `Sesi gabungan 10 soal memakai nomor 1 dan 2 dari tiap pilar, gabungan 15 soal memakai nomor 1 sampai 3. ${USE[kind]}`;
-    $('#list').innerHTML = bank.filter((q) => q.pillar === $('#pillar').value && q.kind === kind).map((q) => `<li class="card p-5">
-      <div class="flex items-start gap-4"><p class="font-bold text-lg flex-1 min-w-0 break-words">${q.position + 1}. ${esc(q.body)}</p><button type="button" class="btn btn-outline btn-small flex-none" data-edit="${q.id}" aria-label="Ubah soal ${q.position + 1}">Ubah</button></div>
+    const own = bank.filter((q) => q.pillar === $('#pillar').value && q.kind === kind);
+    $('#count').textContent = `${own.length} soal${own.length < GOOD ? `. Tambah ${GOOD - own.length} lagi agar genap ${GOOD}.` : '.'}`;
+    $('#use').textContent = `Sesi per pilar memakai semua soal di bawah ini. Sesi gabungan 10 soal hanya memakai nomor 1 dan 2 dari tiap pilar, gabungan 15 soal nomor 1 sampai 3. ${USE[kind]}`;
+    $('#add').disabled = own.length >= MAX;
+    $('#list').innerHTML = own.map((q) => `<li class="card p-5">
+      <div class="flex flex-wrap sm:flex-nowrap items-start gap-3"><p class="font-bold text-lg w-full sm:w-auto sm:flex-1 min-w-0 break-words">${q.position + 1}. ${esc(q.body)}</p><button type="button" class="btn btn-outline btn-small flex-none" data-edit="${q.id}" aria-label="Ubah soal ${q.position + 1}">Ubah</button>${own.length > MIN ? `<button type="button" class="btn btn-outline btn-small flex-none" data-remove="${q.id}" aria-label="Hapus soal ${q.position + 1}">Hapus</button>` : ''}</div>
       <ul class="mt-2 space-y-1">${q.options.map((o, i) => `<li class="break-words ${i === q.correct ? 'font-bold text-[color:var(--bi-700)]' : ''}">${LETTERS[i]}. ${esc(o)}${i === q.correct ? ' (jawaban benar)' : ''}</li>`).join('')}</ul>
       <p class="muted mt-2 break-words">${esc(q.explanation)}</p>
       ${q.updated_at ? `<p class="muted text-sm mt-2">Diubah ${new Date(q.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} oleh ${esc(q.updated_by)}</p>` : ''}</li>`).join('');
@@ -86,6 +101,12 @@
   for (const id of ['#pillar', '#kind']) $(id).addEventListener('change', paint);
 
   $('#list').addEventListener('click', (e) => {
+    removing = bank.find((q) => q.id === e.target.dataset.remove);
+    if (removing) {
+      $('#remove-body').textContent = `${removing.position + 1}. ${removing.body}`;
+      $('#remove').showModal();
+      return;
+    }
     editing = bank.find((q) => q.id === e.target.dataset.edit);
     if (!editing) return;
     const f = $('#edit').elements;
@@ -96,12 +117,27 @@
     f.correct.value = String(editing.correct);
     $('#dialog').showModal();
   });
+  $('#add').addEventListener('click', () => {
+    editing = null;
+    $('#edit').reset();
+    $('#dialog-title').textContent = `${getPillar($('#pillar').value).short}, soal baru`;
+    $('#dialog').showModal();
+  });
+  $('#remove-no').addEventListener('click', () => $('#remove').close());
+  $('#remove-yes').addEventListener('click', () => withBusy($('#remove-yes'), async () => {
+    await api.deleteQuestion(removing.id);
+    $('#remove').close();
+    bank = await api.listBank();
+    paint();
+    toast('Soal dihapus.');
+  }));
   $('#cancel').addEventListener('click', () => $('#dialog').close());
   $('#edit').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.target.elements;
     withBusy($('#edit .btn-primary'), async () => {
-      await api.saveQuestion({ id: editing.id, body: f.body.value, options: LETTERS.map((_, i) => f[`option${i}`].value), correct: Number(f.correct.value), explanation: f.explanation.value });
+      const target = editing ? { id: editing.id } : { pillar: $('#pillar').value, kind: $('#kind').value };
+      await api[editing ? 'saveQuestion' : 'addQuestion']({ ...target, body: f.body.value, options: LETTERS.map((_, i) => f[`option${i}`].value), correct: Number(f.correct.value), explanation: f.explanation.value });
       $('#dialog').close();
       bank = await api.listBank();
       paint();

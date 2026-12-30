@@ -1,7 +1,7 @@
 // SEKAR Arena: rekap per pilar, CSV, manifest, dan grafik.
 // Tiap pilar selalu dihitung dan diekspor terpisah. Tidak ada skor gabungan.
 
-import { APP, EVALUATIONS, PILLARS, findQuestion, getPillar, pillarOf } from './data-modules.js?v=3b88e8a7';
+import { APP, EVALUATIONS, PILLARS, findQuestion, getPillar, pillarOf } from './data-modules.js?v=b1a3d8f8';
 
 const round = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null : Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d);
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
@@ -36,7 +36,8 @@ export function buildRows(pillarId, participants, scores, adjustments = []) {
       id: p.id,
       nickname: p.nickname,
       segment: p.segment,
-      testMax: (pre ?? post)?.max_score ?? null,
+      preMax: pre?.max_score ?? null,
+      postMax: post?.max_score ?? null,
       liveMax: live?.max_score ?? null,
       preRaw: pre?.raw_score ?? null,
       pre: preN,
@@ -59,9 +60,13 @@ export function buildRows(pillarId, participants, scores, adjustments = []) {
 
 /** Skala nilai mentah yang dipakai sesi ini (sesi gabungan memakai lebih sedikit soal per pilar). */
 export const scaleOf = (rows) => ({
-  test: rows.find((r) => r.testMax)?.testMax ?? null,
+  pre: rows.find((r) => r.preMax)?.preMax ?? null,
+  post: rows.find((r) => r.postMax)?.postMax ?? null,
   live: rows.find((r) => r.liveMax)?.liveMax ?? null,
 });
+
+/** Satu angka bila pre dan post sama skalanya, atau keduanya bila jumlah soalnya berbeda. */
+export const rawScale = ({ pre, post }) => (pre && post && pre !== post ? `pre ${pre}, post ${post}` : post ?? pre);
 
 /** Rekap satu pilar. Rumusnya sama dengan trigger refresh_pillar_summary di schema.sql. */
 export function summarize(pillarId, rows, target) {
@@ -132,7 +137,7 @@ export function buildPillarCsv(pillarId, session, rows, summary, format = CSV_FO
     [`${APP.name} — ${APP.tagline}`],
     ['Laporan pilar', `${pillar.short} (${pillar.name})`],
     ['Sesi', session.title, 'PIN', `PIN ${session.pin}`],
-    ['Skala mentah pre/post', scaleOf(rows).test, 'Skala poin live', scaleOf(rows).live],
+    ['Skala mentah pre/post', rawScale(scaleOf(rows)), 'Skala poin live', scaleOf(rows).live],
     ['Rata-rata pre', summary.avg_pre, 'Rata-rata post', summary.avg_post, 'Rata-rata gain', summary.avg_gain, 'Peserta berpasangan', summary.n_paired],
     ['Sumber nilai post', EVALUATIONS[session.evaluation], 'Target nilai', session.target, 'Rata-rata nilai akhir tes', summary.avg_final, 'Ikut remedial', summary.n_remedial, 'Mencapai target (tes)', summary.n_passed],
     ['Nilai disesuaikan admin', summary.n_adjusted, 'Rata-rata dilaporkan', summary.avg_reported, 'Skala 1-5', toScale(summary.avg_reported), 'Mencapai target (dilaporkan)', summary.n_passed_reported],
@@ -160,7 +165,7 @@ export function questionRows(stats) {
   return stats.map((q) => {
     const percent = round((q.n_correct * 100) / q.n);
     return { phase: q.phase, phaseLabel: PHASE_LABELS[q.phase], id: q.question_id, pillar: pillarOf(q.question_id), text: findQuestion(q.question_id)?.text ?? q.question_id, n: q.n, correct: q.n_correct, percent, scale: toScale((q.n_correct * 100) / q.n) };
-  }).sort((a, b) => phases.indexOf(a.phase) - phases.indexOf(b.phase) || pillars.indexOf(a.pillar) - pillars.indexOf(b.pillar) || (a.id < b.id ? -1 : 1));
+  }).sort((a, b) => phases.indexOf(a.phase) - phases.indexOf(b.phase) || pillars.indexOf(a.pillar) - pillars.indexOf(b.pillar) || a.id.localeCompare(b.id, 'id', { numeric: true }));
 }
 
 /** CSV + manifest satu pilar. Mengembalikan [{ name, text }]. */
@@ -179,7 +184,7 @@ export async function buildPillarPack(pillarId, { session, participants, scores,
     generated_at: new Date().toISOString(),
     session: { id: session.id, title: session.title, created_at: session.created_at, evaluation: session.evaluation, target: session.target },
     pillar: { id: pillarId, name: getPillar(pillarId).name },
-    scale: { test_raw_max: scaleOf(rows).test, live_points_max: scaleOf(rows).live, normalized: '0-100' },
+    scale: { test_raw_max: scaleOf(rows).post ?? scaleOf(rows).pre, pre_raw_max: scaleOf(rows).pre, live_points_max: scaleOf(rows).live, normalized: '0-100' },
     summary,
     file: {
       name: `${base}.csv`,

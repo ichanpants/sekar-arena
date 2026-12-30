@@ -1,9 +1,9 @@
 // SEKAR Arena: unduhan materi lewat proxy Apps Script.
 // Browser hanya mengenal kunci materi. ID dan URL Google Drive tetap di Apps Script.
 
-import { APP, MATERIALS, getPillar } from './data-modules.js?v=3b88e8a7';
-import { isDemo } from './supabase-client.js?v=3b88e8a7';
-import { saveFile } from './report-pillars.js?v=3b88e8a7';
+import { APP, MATERIALS, getPillar } from './data-modules.js?v=b1a3d8f8';
+import { isDemo } from './supabase-client.js?v=b1a3d8f8';
+import { saveFile } from './report-pillars.js?v=b1a3d8f8';
 
 // URL web app Apps Script (berakhiran /exec). Ini bukan secret.
 export const PROXY_URL = 'https://script.google.com/macros/s/AKfycbyJG6wg11RWemtZ5uCPbmqvHl3dSrF2H__EE4I8CE54fEYYIu9_62Frraro173T2i80Cw/exec';

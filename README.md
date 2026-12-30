@@ -30,7 +30,7 @@ Bila `CONFIG` di `supabase-client.js` dikosongkan dan `DEMO_KEYS` diisi dari `pr
 ## Menyiapkan versi produksi
 
 ### 1. Supabase
-1. Buat proyek baru, buka SQL Editor, lalu jalankan seluruh isi `supabase/schema.sql`, lalu `private/seed-kunci.sql`, `supabase/admin.sql`, dan `supabase/bank-soal.sql`, sesuai urutan ini.
+1. Buat proyek baru, buka SQL Editor, lalu jalankan seluruh isi `supabase/schema.sql`, lalu `private/seed-kunci.sql`, `supabase/admin.sql`, `supabase/bank-soal.sql`, dan `supabase/tambah-soal.sql`, sesuai urutan ini.
 2. Buat akun staf di Authentication > Users dan matikan pendaftaran mandiri.
 3. Beri peran `host`, `monitoring`, atau `admin` (contoh perintahnya ada di awal `schema.sql`). Staf perlu keluar lalu masuk lagi setelah peran diubah.
 4. Isi `CONFIG` di `assets/js/supabase-client.js` dengan URL proyek dan anon/publishable key.
@@ -52,9 +52,9 @@ Kunci di `MATERIAL_MAP` harus sama dengan `key` di daftar `MATERIALS` (`data-mod
 
 ## Cara nilai dihitung
 
-Host memilih format tes saat membuat sesi. Format gabungan memakai satu tes untuk semua materi, dan nilainya tetap dicatat per pilar.
+Host memilih format tes saat membuat sesi. Sesi per pilar memakai semua soal pilar itu di Bank soal (5 sampai 30 per jenis, disarankan minimal 10). Format gabungan memakai satu tes untuk semua materi, dan nilainya tetap dicatat per pilar.
 
-| Skala mentah pre/post | Per pilar (5 soal) | Gabungan 10 soal | Gabungan 15 soal |
+| Skala mentah pre/post | Per pilar (contoh 5 soal) | Gabungan 10 soal | Gabungan 15 soal |
 |---|---|---|---|
 | EKD | 0–50 | 0–20 | 0–30 |
 | PeKA | 0–25 | 0–10 | 0–15 |

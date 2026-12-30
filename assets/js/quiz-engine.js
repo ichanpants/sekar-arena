@@ -1,9 +1,9 @@
 // SEKAR Arena: aturan skor (fungsi murni) dan komponen tampilan soal.
 // Rumus di bagian pertama harus sama dengan supabase/schema.sql.
 
-import { avatarSvg } from './avatars.js?v=3b88e8a7';
-import { esc } from './session-gate.js?v=3b88e8a7';
-import { LIVE, getQuestions, pillarOf } from './data-modules.js?v=3b88e8a7';
+import { avatarSvg } from './avatars.js?v=b1a3d8f8';
+import { esc } from './session-gate.js?v=b1a3d8f8';
+import { LIVE, getQuestions, pillarOf } from './data-modules.js?v=b1a3d8f8';
 
 export const START_DELAY_MS = 3000; // jeda "bersiap" agar semua ponsel sempat menerima soal
 export const GRACE_MS = 1500;       // toleransi jaringan setelah waktu habis

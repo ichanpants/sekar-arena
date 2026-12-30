@@ -4,10 +4,10 @@
 // Hanya anon/publishable key yang boleh ditulis di sini. Kunci service_role,
 // secret key, dan URL webhook disimpan di Script Properties Apps Script.
 
-import { DEFAULT_QUESTIONS, DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js?v=3b88e8a7';
-import { AVATARS } from './avatars.js?v=3b88e8a7';
-import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js?v=3b88e8a7';
-import { buildRows, normalize, summarize } from './report-pillars.js?v=3b88e8a7';
+import { applyQuestions, DEFAULT_QUESTIONS, DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js?v=b1a3d8f8';
+import { AVATARS } from './avatars.js?v=b1a3d8f8';
+import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js?v=b1a3d8f8';
+import { buildRows, normalize, summarize } from './report-pillars.js?v=b1a3d8f8';
 
 export const CONFIG = {
   supabaseUrl: 'https://vxrcxnkcgmfsgjhdlazp.supabase.co',     // contoh: https://abcd1234.supabase.co
@@ -32,6 +32,8 @@ const MESSAGES = {
   NILAI_TIDAK_DITEMUKAN: 'Peserta ini belum punya nilai post di pilar tersebut.',
   ALASAN_TIDAK_VALID: 'Isi nilai 0 sampai 100 dan alasan minimal 10 karakter.',
   SOAL_TIDAK_VALID: 'Lengkapi soal, empat pilihan yang berbeda, jawaban benar, dan pembahasan.',
+  SOAL_PENUH: 'Satu pilar paling banyak 30 soal untuk tiap jenis tes.',
+  SOAL_MINIMAL: 'Sisakan paling sedikit 5 soal untuk tiap jenis tes.',
   LOGIN_GAGAL: 'Email atau kata sandi tidak cocok.',
 };
 
@@ -104,6 +106,9 @@ export function createSupabaseBackend(client) {
     listBank: () => unwrap(client.from('question_keys').select('*').order('position')),
     saveQuestion: ({ id, body, options, correct, explanation }) =>
       rpc('save_question', { p_id: id, p_body: body, p_options: options, p_correct: correct, p_explanation: explanation }),
+    addQuestion: ({ pillar, kind, body, options, correct, explanation }) =>
+      rpc('add_question', { p_pillar: pillar, p_kind: kind, p_body: body, p_options: options, p_correct: correct, p_explanation: explanation }),
+    deleteQuestion: (id) => rpc('delete_question', { p_id: id }),
     addLog: (id, mode, status, detail) => unwrap(client.from('m365_sync_logs').insert({ session_id: id, mode, status, detail: detail.slice(0, 500) })),
     listLogs: (id) => unwrap(client.from('m365_sync_logs').select('*').eq('session_id', id).order('created_at', { ascending: false }).limit(20)),
 
@@ -121,21 +126,31 @@ export function createSupabaseBackend(client) {
 const DEMO_STORE = 'sekar-arena-demo';
 
 export function createDemoBackend(storage) {
+  /** Bank lengkap berisi { id, pillar, kind, position, body, options, correct, explanation }. Versi lama hanya menyimpan perubahannya. */
+  const fullBank = (bank = {}) => (Array.isArray(bank) ? bank : DEFAULT_QUESTIONS.map((q) => {
+    const [pillar, slot] = q.id.split('-');
+    return { id: q.id, pillar, kind: slot[0] === 't' ? 'test' : 'live', position: Number(slot.slice(1)) - 1, body: q.text, options: q.options, ...DEMO_KEYS[q.id], ...bank[q.id] };
+  }));
   const load = () => {
     const db = JSON.parse(storage.getItem(DEMO_STORE) ?? 'null') ?? { sessions: [], participants: [], scores: [], logs: [] };
     for (const s of db.sessions) { s.evaluation ??= 'live'; s.target ??= 70; } // sesi demo dari versi lama
     db.adjustments ??= [];
-    db.bank ??= {};
+    db.bank = fullBank(db.bank);
+    for (const s of db.sessions) s.bank = fullBank(s.bank);
     return db;
   };
-  /** Kunci dan teks soal milik sesi: bawaan ditimpa perubahan yang berlaku saat sesi dibuat. */
-  const keyOf = (s, id) => s.bank?.[id] ?? DEMO_KEYS[id];
-  const keysOf = (s) => ({ ...DEMO_KEYS, ...s.bank });
-  const textOf = (bank = {}) => DEFAULT_QUESTIONS.map((q) => ({ id: q.id, body: bank[q.id]?.body ?? q.text, options: bank[q.id]?.options ?? q.options }));
+  /** Kunci dan teks soal milik sesi: salinan bank saat sesi dibuat. */
+  const keyOf = (s, id) => s.bank.find((q) => q.id === id);
+  const keysOf = (s) => Object.fromEntries(s.bank.map((q) => [q.id, q]));
+  const textOf = (bank) => bank.map((q) => ({ id: q.id, body: q.body, options: q.options, pos: q.position }));
   const save = (db) => storage.setItem(DEMO_STORE, JSON.stringify(db));
   const uid = () => crypto.randomUUID();
   const fail = (code) => { throw new AppError(code); };
-  const findSession = (db, id) => db.sessions.find((s) => s.id === id) ?? fail('SESI_TIDAK_DITEMUKAN');
+  const findSession = (db, id) => {
+    const s = db.sessions.find((x) => x.id === id) ?? fail('SESI_TIDAK_DITEMUKAN');
+    applyQuestions(textOf(s.bank)); // penilaian selalu memakai soal milik sesi itu
+    return s;
+  };
   const identify = (db, token) => {
     const me = db.participants.find((p) => p.token === token) ?? fail('TOKEN_TIDAK_VALID');
     return { me, session: findSession(db, me.session_id) };
@@ -148,12 +163,20 @@ export function createDemoBackend(storage) {
     while (db.sessions.some((s) => s.pin === pin && s.phase !== 'selesai'));
     const session = {
       id: uid(), pin, title, phase: 'lobby', pillar: topic, evaluation, target, question_index: 0, question_state: 'idle',
-      question_started_at: null, time_limit_s: LIVE.timeLimit, materials: {}, created_at: new Date().toISOString(), ended_at: null, bank: { ...db.bank },
+      question_started_at: null, time_limit_s: LIVE.timeLimit, materials: {}, created_at: new Date().toISOString(), ended_at: null, bank: structuredClone(db.bank),
     };
     db.sessions.unshift(session);
     return session;
   };
 
+  /** Aturan isi soal, sama dengan save_question() di bank-soal.sql. */
+  const cleanQuestion = ({ body, options, correct, explanation }) => {
+    const clean = { body: body.trim(), options: options.map((o) => o.trim()), correct, explanation: explanation.trim() };
+    if (clean.body.length < 5 || clean.body.length > 300 || clean.explanation.length < 5 || clean.explanation.length > 500
+      || clean.options.length !== 4 || clean.options.some((o) => !o || o.length > 150) || new Set(clean.options.map((o) => o.toLowerCase())).size !== 4
+      || !(Number.isInteger(correct) && correct >= 0 && correct <= 3)) fail('SOAL_TIDAK_VALID');
+    return clean;
+  };
   const newParticipant = (db, s, nickname, segment, avatar) => {
     const p = { id: uid(), session_id: s.id, token: uid(), nickname, avatar, segment, joined_at: new Date().toISOString() };
     db.participants.push(p);
@@ -201,7 +224,7 @@ export function createDemoBackend(storage) {
     row.best_streak = Math.max(row.best_streak, streak);
     // Kuis live menggantikan post-test: nilai post dari jumlah jawaban benar, bukan poin kecepatan.
     for (const p of topicPillars(s.pillar)) {
-      if (!scoreOf(db, me.id, p, 'post')) db.scores.push({ session_id: s.id, participant_id: me.id, pillar: p, phase: 'post', raw_score: 0, max_score: testMax(p, s.pillar), best_streak: 0, answers: {} });
+      if (!scoreOf(db, me.id, p, 'post')) db.scores.push({ session_id: s.id, participant_id: me.id, pillar: p, phase: 'post', raw_score: 0, max_score: testMax(p, s.pillar, 'live'), best_streak: 0, answers: {} });
     }
     const post = scoreOf(db, me.id, pillar, 'post');
     if (correct) post.raw_score += getPillar(pillar).weight;
@@ -305,20 +328,30 @@ export function createDemoBackend(storage) {
     getKey: async (sessionId, questionId) => keyOf(findSession(load(), sessionId), questionId),
     getSessionQuestions: async (id) => textOf(findSession(load(), id).bank),
     getQuestionsFor: async (token) => textOf(identify(load(), token).session.bank),
-    async listBank() {
-      const { bank } = load();
-      return textOf(bank).map((q) => {
-        const [pillar, slot] = q.id.split('-');
-        return { ...q, pillar, kind: slot[0] === 't' ? 'test' : 'live', position: Number(slot[1]) - 1, ...DEMO_KEYS[q.id], ...bank[q.id] };
-      }).sort((a, b) => a.position - b.position);
-    },
-    async saveQuestion({ id, body, options, correct, explanation }) {
+    listBank: async () => load().bank.sort((a, b) => a.position - b.position),
+    async saveQuestion({ id, ...input }) {
       const db = load();
-      const clean = { body: body.trim(), options: options.map((o) => o.trim()), correct, explanation: explanation.trim() };
-      if (!DEFAULT_QUESTIONS.some((q) => q.id === id) || clean.body.length < 5 || clean.body.length > 300 || clean.explanation.length < 5 || clean.explanation.length > 500
-        || clean.options.length !== 4 || clean.options.some((o) => !o || o.length > 150) || new Set(clean.options.map((o) => o.toLowerCase())).size !== 4
-        || !(Number.isInteger(correct) && correct >= 0 && correct <= 3)) fail('SOAL_TIDAK_VALID');
-      db.bank[id] = { ...clean, updated_by: 'demo', updated_at: new Date().toISOString() };
+      const question = db.bank.find((q) => q.id === id) ?? fail('SOAL_TIDAK_VALID');
+      Object.assign(question, cleanQuestion(input), { updated_by: 'demo', updated_at: new Date().toISOString() });
+      save(db);
+    },
+    async addQuestion({ pillar, kind, ...input }) {
+      const db = load();
+      const own = db.bank.filter((q) => q.pillar === pillar && q.kind === kind);
+      if (!own.length) fail('SOAL_TIDAK_VALID');
+      if (own.length >= 30) fail('SOAL_PENUH');
+      const id = `${pillar}-${kind[0]}${Math.max(...own.map((q) => Number(q.id.match(/\d+$/)[0]))) + 1}`;
+      db.bank.push({ id, pillar, kind, position: own.length, ...cleanQuestion(input), updated_by: 'demo', updated_at: new Date().toISOString() });
+      save(db);
+      return id;
+    },
+    async deleteQuestion(id) {
+      const db = load();
+      const gone = db.bank.find((q) => q.id === id) ?? fail('SOAL_TIDAK_VALID');
+      const own = db.bank.filter((q) => q.pillar === gone.pillar && q.kind === gone.kind);
+      if (own.length <= 5) fail('SOAL_MINIMAL');
+      for (const q of own) if (q.position > gone.position) q.position -= 1;
+      db.bank = db.bank.filter((q) => q !== gone);
       save(db);
     },
     async addLog(id, mode, status, detail) {
