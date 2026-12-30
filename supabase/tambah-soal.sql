@@ -6,6 +6,11 @@
 
 begin;
 
+-- Nomor soal kuis live ikut sampai 30 (sebelumnya 15).
+alter table public.sessions
+  drop constraint if exists sessions_question_index_check,
+  add constraint sessions_question_index_check check (question_index between 0 and 29);
+
 alter table public.question_keys
   drop constraint question_keys_position_check,
   drop constraint question_keys_pillar_kind_position_key,
