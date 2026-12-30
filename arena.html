@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arena Peserta | SEKAR Arena</title>
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html" aria-current="page">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-3xl px-5 py-8">
+  <div id="bar" class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6" hidden>
+    <strong id="who" class="text-lg"></strong>
+    <span id="where" class="muted"></span>
+    <button id="leave" type="button" class="btn btn-outline btn-small ml-auto">Keluar</button>
+  </div>
+  <p id="offline" class="notice mb-4" hidden>Koneksi terputus. Mencoba menyambung kembali.</p>
+  <section id="stage" aria-live="polite"></section>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { getPillar, getQuestions } from './assets/js/data-modules.js';
+  import { renderOptions, shuffledOrder, startTimer } from './assets/js/quiz-engine.js';
+  import { formatGain, formatNumber } from './assets/js/report-pillars.js';
+  import { $, esc, getTicket, leaveSession, markDemo, toast, watchState, withBusy } from './assets/js/session-gate.js';
+  import { getApi } from './assets/js/supabase-client.js';
+
+  markDemo();
+  const stage = $('#stage');
+  const ticket = getTicket();
+  let shownKey = '';
+  let stopTimer = () => {};
+  let review = null; // pembahasan post-test, hanya ada setelah dikirim di tab ini
+  let watcher;
+
+  const message = (title, body, extra = '') =>
+    `<div class="card p-8 text-center"><h1 class="text-2xl font-bold">${title}</h1><p class="muted mt-2">${body}</p>${extra}</div>`;
+
+  const board = (state) => {
+    if (!state.leaderboard?.length) return '';
+    const outside = state.my_rank > 10 ? `<p class="mt-3 font-semibold">Posisi Anda: ${state.my_rank}</p>` : '';
+    return `<div class="card p-5 mt-5 text-left"><h2 class="text-lg font-bold mb-2">Papan skor ${getPillar(state.session.pillar).short}</h2>
+      <div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Nama</th><th class="r">Poin</th><th class="r">Streak</th></tr></thead><tbody>
+      ${state.leaderboard.map((r) => `<tr class="${r.me ? 'is-me' : ''}"><td class="num">${r.rank}</td><td>${esc(r.nickname)}${r.me ? ' (Anda)' : ''}</td><td class="r">${formatNumber(r.points, 0)}</td><td class="r">${r.best_streak}</td></tr>`).join('')}
+      </tbody></table></div>${outside}</div>`;
+  };
+
+  function scoreCard(state) {
+    const pick = (phase) => state.me.scores[`${state.session.pillar}:${phase}`];
+    const [pre, post, live] = ['pre', 'post', 'live'].map(pick);
+    const cells = [];
+    if (pre) cells.push(['Pre-test', formatNumber(pre.normalized), `${pre.raw} dari ${pre.max} poin`]);
+    if (post) cells.push(['Post-test', formatNumber(post.normalized), `${post.raw} dari ${post.max} poin`]);
+    if (pre && post) cells.push(['Gain', formatGain(post.normalized - pre.normalized), 'Post dikurangi pre']);
+    if (live) cells.push(['Kuis live', formatNumber(live.raw, 0), `Streak terbaik ${live.best_streak}`]);
+    if (!cells.length) return '';
+    return `<dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 text-left">${cells.map(([a, b, c]) => `<div><dt class="muted text-sm">${a}</dt><dd class="text-3xl font-extrabold num text-[color:var(--bi-900)]">${b}</dd><dd class="muted text-sm">${c}</dd></div>`).join('')}</dl>`;
+  }
+
+  function renderTest(state) {
+    const { pillar, phase } = state.session;
+    const questions = getQuestions(pillar, 'test');
+    const store = `sekar-arena-draft:${ticket.participant_id}:${pillar}:${phase}`;
+    const answers = JSON.parse(sessionStorage.getItem(store) ?? '{}');
+    stage.innerHTML = `
+      <h1 class="text-2xl font-bold">${phase === 'pre' ? 'Pre-test' : 'Post-test'} ${getPillar(pillar).short}</h1>
+      <p class="muted mt-1">${phase === 'pre' ? 'Jawab sesuai pengetahuan Anda saat ini. Kunci jawaban dibuka setelah post-test.' : 'Soalnya sama dengan pre-test, supaya kemajuan Anda terlihat.'}</p>
+      <form class="mt-5 space-y-5">${questions.map((q, i) => `<fieldset class="card p-5"><legend class="sr-only">Soal ${i + 1}</legend><p class="font-bold text-lg mb-3">${i + 1}. ${esc(q.text)}</p><div class="grid gap-2" data-q="${q.id}"></div></fieldset>`).join('')}
+      <button class="btn btn-primary w-full"></button></form>`;
+    const submit = $('form > button', stage);
+    const label = () => {
+      const left = questions.length - Object.keys(answers).length;
+      submit.textContent = left ? `Kirim jawaban (${left} belum dijawab)` : 'Kirim jawaban';
+    };
+    for (const q of questions) {
+      const box = $(`[data-q="${q.id}"]`, stage);
+      const order = shuffledOrder(4, ticket.participant_id + q.id + phase);
+      const draw = () => renderOptions(box, q, {
+        order, picked: answers[q.id] ?? null,
+        onPick(choice) {
+          answers[q.id] = choice;
+          sessionStorage.setItem(store, JSON.stringify(answers));
+          draw();
+          box.children[order.indexOf(choice)].focus();
+          label();
+        },
+      });
+      draw();
+    }
+    label();
+    $('form', stage).addEventListener('submit', (event) => {
+      event.preventDefault();
+      withBusy(submit, async () => {
+        const result = await (await getApi()).submitTest(ticket.token, pillar, phase, answers);
+        sessionStorage.removeItem(store);
+        if (result.review) review = { pillar, items: result.review };
+        await watcher.refresh();
+        scrollTo(0, 0);
+      });
+    });
+  }
+
+  function renderReview(pillar) {
+    const questions = getQuestions(pillar, 'test');
+    return `<div class="card p-5 mt-5"><h2 class="text-lg font-bold">Pembahasan</h2><ol class="mt-3 space-y-4">${review.items.map((r, i) => `<li>
+      <p class="font-semibold">${i + 1}. ${esc(questions[i].text)}</p>
+      <p>${r.ok ? 'Benar' : '<span class="text-[color:var(--maroon-2)] font-semibold">Belum tepat</span>'}. Jawaban: ${esc(questions[i].options[r.correct])}</p>
+      <p class="muted">${esc(r.explanation)}</p></li>`).join('')}</ol></div>`;
+  }
+
+  function renderLive(state, now) {
+    const s = state.session;
+    const question = getQuestions(s.pillar, 'live')[s.question_index];
+    const head = `<p class="muted font-semibold">${getPillar(s.pillar).short}, soal ${s.question_index + 1} dari 5</p>`;
+    if (s.question_state === 'idle') {
+      stage.innerHTML = message('Kuis live segera dimulai', 'Jawab cepat dan tepat. Jawaban benar beruntun mendapat bonus streak.');
+      return;
+    }
+    if (s.question_state === 'leaderboard') {
+      stage.innerHTML = `${head}${board(state) || message('Belum ada skor', 'Belum ada jawaban yang masuk.')}`;
+      return;
+    }
+    const revealed = s.question_state === 'reveal';
+    stage.innerHTML = `${head}
+      <div id="clock" class="my-3 flex items-center gap-3" ${revealed ? 'hidden' : ''}><div class="timer-track flex-1"><div class="timer-fill"></div></div><strong class="num text-2xl w-10 text-right" aria-hidden="true"></strong></div>
+      <h1 id="question" class="text-2xl font-bold my-4">${esc(question.text)}</h1>
+      <div id="options" class="grid gap-3 sm:grid-cols-2"></div><div id="note" class="mt-5"></div>`;
+    const order = shuffledOrder(4, ticket.participant_id + question.id);
+    const note = $('#note');
+
+    if (revealed) {
+      const mine = state.me.live_result;
+      renderOptions($('#options'), question, { order, picked: mine?.choice ?? null, correct: state.reveal.correct, disabled: true });
+      const verdict = !mine ? 'Anda belum menjawab soal ini.' : mine.correct
+        ? `+${formatNumber(mine.points, 0)} poin${mine.streak > 1 ? `, streak ${mine.streak}` : ''}` : 'Belum tepat. Streak kembali ke nol.';
+      note.innerHTML = `<div class="card p-5"><p class="text-xl font-bold">${verdict}</p><p class="muted mt-1">${esc(state.reveal.explanation)}</p></div>`;
+      return;
+    }
+
+    let choice = state.me.live_choice;
+    let mode = '';
+    const draw = (disabled) => renderOptions($('#options'), question, {
+      order, picked: choice, disabled,
+      async onPick(picked) {
+        choice = picked;
+        draw(true);
+        note.innerHTML = '<p class="muted font-semibold">Mengirim jawaban.</p>';
+        try {
+          await (await getApi()).submitLive(ticket.token, question.id, picked);
+          note.innerHTML = '<p class="font-semibold">Jawaban terkirim. Tunggu hasilnya.</p>';
+        } catch (error) {
+          toast(error.message, 'warn');
+          if (error.code === 'KONEKSI') { choice = null; draw(false); }
+          note.replaceChildren();
+        }
+      },
+    });
+    const fill = $('.timer-fill', stage);
+    const digits = $('#clock strong', stage);
+    stopTimer = startTimer({
+      startedAt: s.question_started_at, limitS: s.time_limit_s, now,
+      onTick({ phase, secondsLeft, fraction }) {
+        digits.textContent = secondsLeft;
+        fill.style.transform = `scaleX(${fraction})`;
+        fill.classList.toggle('is-low', phase === 'run' && secondsLeft <= 5);
+        if (phase === mode) return;
+        mode = phase;
+        $('#options').hidden = phase === 'ready';
+        if (phase === 'ready') note.innerHTML = '<p class="muted font-semibold">Bersiap. Pilihan jawaban segera muncul.</p>';
+        if (phase === 'run') { note.innerHTML = choice === null ? '' : '<p class="font-semibold">Jawaban terkirim. Tunggu hasilnya.</p>'; draw(choice !== null); }
+        if (phase === 'over') { draw(true); note.innerHTML = '<p class="font-semibold">Waktu habis. Tunggu host membuka jawaban.</p>'; }
+      },
+    });
+  }
+
+  function render(state, now) {
+    $('#offline').hidden = true;
+    const s = state.session;
+    const done = Boolean(state.me.scores[`${s.pillar}:${s.phase}`]);
+    const key = JSON.stringify([s.phase, s.pillar, s.phase === 'live' && [s.question_index, s.question_state, s.question_started_at], ['pre', 'post'].includes(s.phase) && done, state.leaderboard]);
+    if (key === shownKey) return;
+    shownKey = key;
+    stopTimer();
+    $('#bar').hidden = false;
+    $('#who').textContent = state.me.nickname;
+    $('#where').textContent = s.title;
+    const pillar = getPillar(s.pillar);
+
+    if (s.phase === 'lobby') stage.innerHTML = message('Anda sudah masuk', `Pilar berikutnya: ${pillar.name}. Tunggu host memulai.`);
+    else if (s.phase === 'materi') stage.innerHTML = message('Waktunya materi', 'Ikuti paparan. Modul bisa diunduh selama dibuka oleh host.', '<a class="btn btn-primary mt-5" href="belajar.html">Buka materi</a>');
+    else if (s.phase === 'live') renderLive(state, now);
+    else if (s.phase === 'pre') {
+      if (done) stage.innerHTML = message('Pre-test terkirim', 'Tunggu tahap berikutnya dari host.', scoreCard(state));
+      else renderTest(state);
+    } else if (s.phase === 'post') {
+      if (done) stage.innerHTML = message(`Selesai, ${esc(state.me.nickname)}`, `Hasil Anda untuk ${pillar.name}.`, scoreCard(state)) + (review?.pillar === s.pillar ? renderReview(s.pillar) : '') + board(state);
+      else renderTest(state);
+    } else stage.innerHTML = message('Sesi selesai', 'Terima kasih sudah ikut belajar.', scoreCard(state) + '<a class="btn btn-outline mt-6" href="siapik.html">Coba latihan SIAPIK</a>') + (review?.pillar === s.pillar ? renderReview(s.pillar) : '') + board(state);
+  }
+
+  const askPin = (text) => { stage.innerHTML = message('Masuk dengan PIN dulu', text, '<a class="btn btn-primary mt-5" href="index.html">Masukkan PIN</a>'); };
+
+  if (!ticket) askPin('PIN 6 angka ditampilkan oleh host di layar.');
+  else {
+    watcher = watchState(ticket, {
+      onState: render,
+      onError(error) {
+        if (error.code === 'TOKEN_TIDAK_VALID') { leaveSession(); $('#bar').hidden = true; askPin(error.message); } else $('#offline').hidden = false;
+      },
+    });
+    $('#leave').addEventListener('click', () => {
+      if (confirm('Keluar dari sesi ini? Anda perlu PIN dan nama baru untuk masuk lagi.')) { leaveSession(); location.href = 'index.html'; }
+    });
+  }
+</script>
+</body>
+</html>

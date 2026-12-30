@@ -1,0 +1,75 @@
+# SEKAR Arena
+
+**Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi & Nilai Aktual**
+
+Aplikasi web untuk edukasi publik dan UMKM KPwBI Jember. Peserta masuk dengan PIN, mengerjakan pre-test, mengikuti kuis live, mengunduh materi yang dibuka host, lalu mengerjakan post-test. Nilai lima pilar (EKD, PeKA, CBP, Kebanksentralan, SIAPIK) dicatat dan dilaporkan terpisah.
+
+## Halaman
+
+| Halaman | Untuk | Isi |
+|---|---|---|
+| `index.html` | Peserta | Masuk dengan PIN dan nama tampilan |
+| `arena.html` | Peserta | Pre-test, kuis live, post-test, papan skor |
+| `belajar.html` | Peserta | Ringkasan pilar dan unduhan modul |
+| `siapik.html` | UMKM | Panduan dan latihan pencatatan keuangan |
+| `host.html` | Host | Fase, pilar, buka/tutup materi, TTL, sinkronisasi |
+| `monitoring.html` | Monitoring | Rekap, grafik, ekspor, laporan Microsoft 365 |
+
+## Mencoba di komputer sendiri
+
+```
+python -m http.server 5173
+```
+
+Buka `http://localhost:5173`. Membuka berkas langsung (`file://`) tidak bisa karena modul JavaScript butuh server HTTP.
+
+Selama Supabase belum diatur, aplikasi berjalan dalam **mode demo**. Data tersimpan di browser itu saja, jadi ponsel lain tidak bisa ikut. Untuk mencobanya, buka `host.html` di satu tab, buat sesi, lalu masuk sebagai peserta di tab lain. Di `monitoring.html` ada tombol "Muat data contoh".
+
+## Menyiapkan versi produksi
+
+### 1. Supabase
+1. Buat proyek baru, buka SQL Editor, lalu jalankan seluruh isi `supabase/schema.sql`.
+2. Buat akun staf di Authentication > Users dan matikan pendaftaran mandiri.
+3. Beri peran `host` atau `monitoring` (contoh perintahnya ada di awal `schema.sql`). Staf perlu keluar lalu masuk lagi setelah peran diubah.
+4. Isi `CONFIG` di `assets/js/supabase-client.js` dengan URL proyek dan anon/publishable key.
+5. Kosongkan `DEMO_KEYS` di `assets/js/data-modules.js` menjadi `{}`. Berkas itu bisa dibaca siapa pun, sedangkan di mode ini kunci jawaban diambil dari database.
+
+### 2. Proxy materi (Apps Script)
+1. Simpan modul di Google Drive dengan akses private.
+2. Buat proyek di script.google.com, tempel `apps-script/Code.gs`, dan isi Script Properties sesuai komentar di awal berkas.
+3. Deploy sebagai Web app: *Execute as* **Me**, *Who has access* **Anyone**.
+4. Salin URL `/exec` ke `PROXY_URL` di `assets/js/drive-proxy.js`.
+
+Kunci di `MATERIAL_MAP` harus sama dengan `key` di daftar `MATERIALS` (`data-modules.js`). Ukuran berkas maksimal 20 MB.
+
+### 3. Microsoft 365 (opsional)
+- **Webhook rekap:** buat alur Power Automate dengan trigger HTTP, lalu simpan URL-nya di Script Property `POWER_AUTOMATE_URL`. Selama kosong, tombol kirim di halaman Host menjalankan simulasi.
+- **Laporan tersemat:** tempel tautan embed SharePoint Excel atau Power BI di halaman Monitoring. Tautan "Publish to web" ditolak karena terbuka untuk umum.
+- **Paket ekspor:** ZIP berisi satu folder per pilar (CSV + manifest) dan `manifest.json`. Manifest mencatat pemisah kolom, tanda desimal, baris judul tabel (`header_line`), dan SHA-256.
+
+## Cara nilai dihitung
+
+| Pilar | Skala mentah pre/post |
+|---|---|
+| EKD | 0–50 |
+| PeKA | 0–25 |
+| CBP | 0–15 |
+| Kebanksentralan | 0–20 |
+| SIAPIK | 0–100 |
+
+- **Nilai 0–100** = nilai mentah / skala maksimal × 100.
+- **Gain** = post − pre, hanya untuk peserta yang mengerjakan keduanya.
+- **Gain ternormalisasi** = rata-rata gain / (100 − rata-rata pre).
+- **Kuis live** (0–6.000 poin): jawaban benar bernilai 500–1.000 sesuai kecepatan, ditambah bonus streak 100–400. Poin ini tidak masuk ke gain.
+
+## Keamanan
+- Peserta tidak punya akses ke tabel. Mereka hanya memanggil empat fungsi, dan jawaban dinilai di server.
+- ID dan URL Google Drive hanya ada di Apps Script. Setiap unduhan memeriksa PIN, token peserta, status buka, dan `expires_at`.
+- TTL membatasi waktu mengunduh. Berkas yang sudah terunduh tetap bisa disimpan atau dibagikan oleh peserta.
+- PIN hanya 6 angka. Untuk acara terbuka, tutup sesi setelah selesai agar PIN tidak berlaku lagi.
+- Teks soal ada di JavaScript sehingga bisa dibaca sebelum kuis; kunci jawabannya tidak, setelah langkah 1.5 dilakukan.
+
+## Deploy
+Situs ini statis tanpa proses build. Alamat resminya `https://sekar-arena.web.id`, dilayani GitHub Pages dari branch `main`. Folder yang sama bisa diunggah ke Vercel (Framework Preset: *Other*).
+
+DNS untuk GitHub Pages: empat record A pada `@` ke `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`, dan CNAME `www` ke `ichanpants.github.io`.

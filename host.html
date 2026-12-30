@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Host | SEKAR Arena</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html" aria-current="page">Host</a><a href="monitoring.html">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[76rem] px-5 py-8">
+  <section id="login" hidden></section>
+
+  <section id="picker" hidden>
+    <h1 class="text-3xl font-extrabold">Sesi edukasi</h1>
+    <div class="mt-6 grid gap-6 md:grid-cols-[1fr_1.4fr] items-start">
+      <form id="create" class="card p-6 space-y-4">
+        <h2 class="text-xl font-bold">Buat sesi baru</h2>
+        <label class="field">Nama kegiatan<input name="title" minlength="3" maxlength="80" required></label>
+        <button class="btn btn-primary w-full">Buat sesi dan PIN</button>
+      </form>
+      <div class="card p-6"><h2 class="text-xl font-bold">Sesi sebelumnya</h2><ul id="sessions" class="mt-2"></ul></div>
+    </div>
+  </section>
+
+  <section id="room" hidden>
+    <div class="flex flex-wrap items-center gap-x-8 gap-y-4">
+      <div class="min-w-0"><button id="back" type="button" class="link text-sm">Semua sesi</button><h1 id="title" class="text-2xl font-extrabold break-words"></h1></div>
+      <div class="ml-auto flex flex-wrap items-center gap-6">
+        <div><p class="muted text-sm">PIN sesi</p><p id="pin" class="text-5xl font-extrabold tracking-[.12em] num text-[color:var(--bi-900)]"></p></div>
+        <div><p class="muted text-sm">Peserta</p><p id="count" class="text-5xl font-extrabold num"></p></div>
+        <button id="copy" type="button" class="btn btn-outline">Salin tautan masuk</button>
+      </div>
+    </div>
+
+    <label class="field mt-6 max-w-sm">Pilar aktif<select id="pillar"></select></label>
+    <div id="steps" class="steps mt-4"></div>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-[1.7fr_1fr] items-start">
+      <div class="space-y-6">
+        <section id="stage" class="card p-6"></section>
+        <section class="card p-6"><h2 class="text-xl font-bold">Peserta</h2><ul id="people" class="mt-3 flex flex-wrap gap-2"></ul></section>
+      </div>
+      <div class="space-y-6">
+        <section class="card p-6">
+          <h2 class="text-xl font-bold">Materi</h2>
+          <label class="field mt-3">Durasi buka<select id="ttl"><option value="15">15 menit</option><option value="30">30 menit</option><option value="60" selected>1 jam</option><option value="180">3 jam</option><option value="1440">24 jam</option></select></label>
+          <ul id="materials" class="mt-3"></ul>
+        </section>
+        <section class="card p-6">
+          <h2 class="text-xl font-bold">Sinkronisasi Microsoft 365</h2>
+          <p class="muted text-sm mt-1">Webhook hanya mengirim rekap agregat, tanpa nama peserta.</p>
+          <div class="mt-4 grid gap-2">
+            <button id="dry" type="button" class="btn btn-outline">Simulasikan kiriman</button>
+            <button id="send" type="button" class="btn btn-primary">Kirim rekap ke Power Automate</button>
+            <button id="pack" type="button" class="btn btn-outline">Unduh paket ekspor (ZIP)</button>
+          </div>
+          <div id="sync" class="mt-4" hidden><p class="font-semibold"></p><pre class="payload mt-2"></pre></div>
+          <h3 class="font-bold mt-5">Riwayat</h3><ul id="logs" class="text-sm mt-1"></ul>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { MATERIALS, PHASES, PILLARS, getPillar, getQuestions } from './assets/js/data-modules.js';
+  import { canDownload } from './assets/js/drive-proxy.js';
+  import { exportPack, webhookSummary } from './assets/js/m365-bridge.js';
+  import { rankLive, renderOptions, startTimer } from './assets/js/quiz-engine.js';
+  import { formatNumber, saveFile } from './assets/js/report-pillars.js';
+  import { $, esc, markDemo, requireStaff, timeLeft, toast, withBusy } from './assets/js/session-gate.js';
+  import { getApi, isDemo } from './assets/js/supabase-client.js';
+
+  markDemo();
+  const api = await getApi();
+  let session = null;
+  let participants = [];
+  let scores = [];
+  let answerKey = null;
+  let stageKey = '';
+  let stopTimer = () => {};
+  let pollTimer;
+  const LAST = 4;
+
+  await requireStaff($('#login'), ['host']);
+  const fromHash = location.hash.slice(1);
+  if (fromHash) await withBusy(null, async () => openRoom(await api.getSession(fromHash)));
+  if (!session) await showPicker();
+
+  async function showPicker() {
+    clearTimeout(pollTimer); stopTimer(); session = null;
+    history.replaceState(null, '', 'host.html');
+    $('#room').hidden = true; $('#picker').hidden = false;
+    const list = (await withBusy(null, () => api.listSessions())) ?? [];
+    $('#sessions').innerHTML = list.length ? list.map((s) => `<li class="flex items-center gap-3 py-3 border-b border-[color:var(--line)]"><div class="flex-1 min-w-0"><p class="font-semibold break-words">${esc(s.title)}</p><p class="muted text-sm num">PIN ${s.pin}, ${new Date(s.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium' })}, ${PHASES.find((p) => p.id === s.phase).label}</p></div><button type="button" class="btn btn-outline btn-small" data-open="${s.id}">Buka</button></li>`).join('') : '<li class="muted py-3">Belum ada sesi.</li>';
+  }
+  $('#sessions').addEventListener('click', (e) => {
+    if (e.target.dataset.open) withBusy(e.target, async () => openRoom(await api.getSession(e.target.dataset.open)));
+  });
+  $('#create').addEventListener('submit', (event) => {
+    event.preventDefault();
+    withBusy($('#create button'), async () => { openRoom(await api.createSession(event.target.title.value)); event.target.reset(); });
+  });
+  $('#back').addEventListener('click', showPicker);
+
+  function openRoom(s) {
+    session = s; participants = []; scores = []; stageKey = '';
+    history.replaceState(null, '', `#${s.id}`);
+    $('#picker').hidden = true; $('#room').hidden = false; $('#sync').hidden = true;
+    $('#title').textContent = s.title;
+    $('#pin').textContent = s.pin;
+    paint(); poll(); paintLogs();
+  }
+
+  async function poll() {
+    clearTimeout(pollTimer);
+    const id = session?.id;
+    if (!id) return;
+    try {
+      const [p, s] = await Promise.all([api.listParticipants(id), api.listScores(id)]);
+      if (session?.id !== id) return;
+      participants = p; scores = s;
+      paint();
+    } catch (error) { if (!error.code) console.error(error); }
+    pollTimer = setTimeout(poll, isDemo ? 1000 : 3000);
+  }
+
+  async function move(patch) {
+    session = await api.setPhase(session.id, { phase: session.phase, pillar: session.pillar, questionIndex: session.question_index, questionState: 'idle', ...patch });
+    paint();
+  }
+
+  $('#pillar').innerHTML = PILLARS.map((p) => `<option value="${p.id}">${p.short === p.name ? p.name : `${p.short}: ${p.name}`}</option>`).join('');
+  $('#pillar').addEventListener('change', (e) => {
+    if (!['lobby', 'selesai'].includes(session.phase) && !confirm('Ganti pilar? Peserta kembali ke ruang tunggu. Nilai yang sudah masuk tetap tersimpan.')) { e.target.value = session.pillar; return; }
+    withBusy(e.target, () => move({ phase: 'lobby', pillar: e.target.value, questionIndex: 0 }));
+  });
+  $('#steps').addEventListener('click', (e) => {
+    const step = e.target.closest('[data-phase]');
+    if (!step || step.dataset.phase === session.phase) return;
+    if (step.dataset.phase === 'selesai' && !confirm('Tutup sesi ini? PIN tidak bisa dipakai lagi dan sesi tidak bisa dibuka kembali.')) return;
+    withBusy(null, () => move({ phase: step.dataset.phase, questionIndex: 0 }));
+  });
+  $('#copy').addEventListener('click', () => withBusy(null, async () => {
+    const url = new URL(`index.html?pin=${session.pin}`, location.href).href.replace(/#.*$/, '');
+    await navigator.clipboard.writeText(url);
+    toast('Tautan masuk disalin.');
+  }));
+
+  const submitted = (phase) => scores.filter((s) => s.pillar === session.pillar && s.phase === phase);
+
+  function paint() {
+    const closed = session.phase === 'selesai';
+    $('#count').textContent = participants.length;
+    $('#pillar').value = session.pillar;
+    $('#pillar').disabled = closed;
+    const focused = document.activeElement?.dataset?.phase;
+    $('#steps').innerHTML = PHASES.map((p) => `<button type="button" class="step" data-phase="${p.id}" ${p.id === session.phase ? 'aria-current="step"' : ''} ${closed ? 'disabled' : ''}><strong>${p.label}</strong><span>${p.hint}</span></button>`).join('');
+    if (focused) $(`[data-phase="${focused}"]`).focus();
+    $('#people').innerHTML = participants.length ? participants.map((p) => `<li class="badge">${esc(p.nickname)}</li>`).join('') : '<li class="muted">Belum ada peserta. Bagikan PIN atau tautan masuk.</li>';
+    paintMaterials();
+    paintStage();
+  }
+
+  function paintMaterials() {
+    $('#materials').innerHTML = MATERIALS.map((m) => {
+      const check = canDownload(session.materials[m.key]);
+      return `<li class="py-3 border-t border-[color:var(--line)]"><p class="font-semibold">${getPillar(m.pillar).short}: ${m.title}</p><div class="mt-2 flex items-center gap-3"><span class="badge ${check.allowed ? 'badge-ttl' : 'badge-lock'}">${check.allowed ? `Terbuka, sisa ${timeLeft(check.expiresAt)}` : check.reason === 'MATERI_KEDALUWARSA' ? 'Waktu habis' : 'Terkunci'}</span><button type="button" class="btn ${check.allowed ? 'btn-warn' : 'btn-outline'} btn-small ml-auto" data-key="${m.key}" data-unlock="${!check.allowed}">${check.allowed ? 'Tutup' : 'Buka'}</button></div></li>`;
+    }).join('');
+  }
+  $('#materials').addEventListener('click', (e) => {
+    const { key, unlock } = e.target.dataset;
+    if (key) withBusy(e.target, async () => { session = await api.setMaterial(session.id, key, unlock === 'true', Number($('#ttl').value)); paintMaterials(); });
+  });
+
+  // --- panggung
+  function paintStage() {
+    const { phase, pillar, question_index: index, question_state: state } = session;
+    const question = getQuestions(pillar, 'live')[index];
+    const stage = $('#stage');
+    const answered = phase === 'live' ? submitted('live').filter((s) => s.answers[question.id]).length : ['pre', 'post'].includes(phase) ? submitted(phase).length : 0;
+    const key = JSON.stringify([session.id, phase, pillar, index, state, session.question_started_at]);
+    if (key !== stageKey) {
+      stageKey = key; stopTimer(); stopTimer = () => {};
+      const text = {
+        lobby: ['Ruang tunggu', `Peserta membuka ${location.host || 'situs ini'} lalu memasukkan PIN. Mulai pre-test setelah semua masuk.`],
+        pre: ['Pre-test berjalan', 'Tunggu semua jawaban masuk sebelum pindah ke materi.'],
+        materi: ['Paparan materi', 'Buka modul di panel Materi agar bisa diunduh peserta.'],
+        post: ['Post-test berjalan', 'Soalnya sama dengan pre-test. Setelah selesai, ganti pilar atau tutup sesi.'],
+        selesai: ['Sesi ditutup', 'Nilai tersimpan. Laporan lengkap ada di halaman Monitoring.'],
+      }[phase];
+      if (text) {
+        stage.innerHTML = `<h2 class="text-2xl font-bold">${text[0]}: ${getPillar(pillar).short}</h2><p class="muted mt-1">${text[1]}</p>${['pre', 'post'].includes(phase) ? '<p class="mt-5 text-5xl font-extrabold num" data-answered></p><p class="muted">jawaban masuk</p>' : ''}${phase === 'selesai' ? '<a class="btn btn-primary mt-5" href="monitoring.html">Buka Monitoring</a>' : ''}`;
+      } else paintLive(stage, question, index, state);
+    }
+    const slot = $('[data-answered]', stage);
+    if (slot) slot.textContent = `${answered} / ${participants.length}`;
+  }
+
+  async function paintLive(stage, question, index, state) {
+    const labels = {
+      idle: [`Mulai soal ${index + 1}`, { questionState: 'open' }],
+      open: ['Tutup dan tampilkan jawaban', { questionState: 'reveal' }],
+      reveal: ['Tampilkan papan skor', { questionState: 'leaderboard' }],
+      leaderboard: index < LAST ? [`Mulai soal ${index + 2}`, { questionState: 'open', questionIndex: index + 1 }] : ['Lanjut ke post-test', { phase: 'post', questionIndex: 0 }],
+    };
+    stage.innerHTML = `<div class="flex flex-wrap items-center gap-3"><p class="muted font-semibold">${getPillar(session.pillar).short}, soal ${index + 1} dari 5</p><p class="ml-auto muted" ${state === 'idle' ? 'hidden' : ''}><strong class="num text-[color:var(--ink)]" data-answered></strong> menjawab</p></div><div id="body" class="mt-4"></div><button type="button" class="btn btn-primary w-full mt-6">${labels[state][0]}</button>`;
+    const body = $('#body', stage);
+    const action = $('button.btn-primary', stage);
+    action.addEventListener('click', () => withBusy(action, () => move(labels[state][1])));
+
+    if (state === 'idle') { body.innerHTML = '<h2 class="text-2xl font-bold">Kuis live siap dimulai</h2><p class="muted mt-1">Peserta punya 20 detik per soal. Semakin cepat menjawab benar, semakin besar poinnya.</p>'; return; }
+    if (state === 'leaderboard') {
+      scores = (await withBusy(null, () => api.listScores(session.id))) ?? scores;
+      const names = new Map(participants.map((p) => [p.id, p.nickname]));
+      const rows = rankLive(submitted('live').map((s) => ({ nickname: names.get(s.participant_id) ?? 'Peserta', points: s.raw_score, streak: s.best_streak }))).slice(0, 10);
+      body.innerHTML = `<h2 class="text-2xl font-bold">Papan skor</h2>${rows.length ? `<table class="table mt-3 text-lg"><thead><tr><th>#</th><th>Nama</th><th class="r">Streak terbaik</th><th class="r">Poin</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td class="font-semibold">${esc(r.nickname)}</td><td class="r">${r.streak}</td><td class="r font-bold">${formatNumber(r.points, 0)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted mt-2">Belum ada jawaban yang masuk.</p>'}`;
+      return;
+    }
+    body.innerHTML = `<div id="clock" class="flex items-center gap-3 mb-4" ${state === 'open' ? '' : 'hidden'}><div class="timer-track flex-1"><div class="timer-fill"></div></div><strong class="num text-4xl w-14 text-right"></strong></div><h2 class="text-3xl font-bold">${esc(question.text)}</h2><div id="options" class="grid gap-3 sm:grid-cols-2 mt-5"></div><p id="explain" class="mt-4 text-lg"></p>`;
+    if (state === 'reveal') {
+      answerKey = await withBusy(null, () => api.getKey(question.id));
+      if (!answerKey || !$('#options')) return;
+      renderOptions($('#options'), question, { correct: answerKey.correct, disabled: true });
+      $('#explain').textContent = answerKey.explanation;
+      return;
+    }
+    renderOptions($('#options'), question, { disabled: true });
+    const fill = $('.timer-fill', body);
+    const digits = $('#clock strong', body);
+    // Jam laptop host bisa meleset dari server, jadi hitungan dimulai dari saat tombol ditekan.
+    const receivedAt = Date.now();
+    const fresh = Math.abs(new Date(session.question_started_at) - 3000 - receivedAt) < 120000 && !isDemo ? receivedAt + 3000 : session.question_started_at;
+    stopTimer = startTimer({
+      startedAt: fresh, limitS: session.time_limit_s, now: Date.now,
+      onTick({ phase, secondsLeft, fraction }) {
+        digits.textContent = secondsLeft; fill.style.transform = `scaleX(${fraction})`;
+        fill.classList.toggle('is-low', phase === 'run' && secondsLeft <= 5);
+      },
+    });
+  }
+
+  // --- sinkronisasi
+  async function dataset() {
+    const [p, s] = await Promise.all([api.listParticipants(session.id), api.listScores(session.id)]);
+    return { session, participants: p, scores: s };
+  }
+  async function paintLogs() {
+    const logs = (await withBusy(null, () => api.listLogs(session.id))) ?? [];
+    const names = { ok: 'Berhasil', dry_run: 'Simulasi', error: 'Gagal' };
+    $('#logs').innerHTML = logs.length ? logs.map((l) => `<li class="py-2 border-b border-[color:var(--line)]"><strong>${names[l.status]}</strong>, ${l.mode === 'export_pack' ? 'paket ekspor' : 'webhook'}, ${new Date(l.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}<br><span class="muted">${esc(l.detail)}</span></li>`).join('') : '<li class="muted py-2">Belum ada sinkronisasi.</li>';
+  }
+  const sync = (dryRun) => async () => {
+    const summaries = await api.listSummaries(session.id);
+    const staff = await api.getStaff();
+    const result = await webhookSummary({ session, participantCount: participants.length, summaries, accessToken: staff?.accessToken, dryRun });
+    $('#sync').hidden = false;
+    $('#sync p').textContent = `${{ ok: 'Terkirim', dry_run: 'Simulasi', error: 'Gagal terkirim' }[result.status]}. ${result.reason}`;
+    $('#sync pre').textContent = JSON.stringify(result.payload, null, 2);
+    // Kiriman nyata dicatat oleh Apps Script.
+    if (result.status !== 'ok') await api.addLog(session.id, 'webhook_summary', result.status, result.reason);
+    await paintLogs();
+  };
+  $('#dry').addEventListener('click', (e) => withBusy(e.target, sync(true)));
+  $('#send').addEventListener('click', (e) => withBusy(e.target, sync(false)));
+  $('#pack').addEventListener('click', (e) => withBusy(e.target, async () => {
+    const pack = await exportPack(await dataset());
+    saveFile(pack.name, pack.blob);
+    await api.addLog(session.id, 'export_pack', 'ok', `${pack.name}, ${pack.fileCount} berkas`);
+    await paintLogs();
+  }));
+</script>
+</body>
+</html>

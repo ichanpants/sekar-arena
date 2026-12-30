@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEKAR Arena: Edukasi Keuangan Digital dan Rupiah</title>
+  <meta name="description" content="Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual">
+  <link rel="canonical" href="https://sekar-arena.web.id/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SEKAR Arena">
+  <meta property="og:title" content="SEKAR Arena">
+  <meta property="og:description" content="Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual">
+  <meta property="og:url" content="https://sekar-arena.web.id/">
+  <meta property="og:image" content="https://sekar-arena.web.id/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="id_ID">
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html" aria-current="page">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main>
+  <section class="hero">
+    <svg class="hero-lines" id="lines" viewBox="0 0 1200 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+    <div class="relative mx-auto max-w-[76rem] px-5 py-14 md:py-20 grid gap-10 md:grid-cols-[1.2fr_1fr] items-center">
+      <div>
+        <h1 class="text-5xl md:text-6xl font-extrabold tracking-tight">SEKAR Arena</h1>
+        <p class="mt-5 text-xl md:text-2xl font-semibold text-[#cfe3f6] max-w-xl leading-snug">Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual</p>
+        <p class="mt-5 max-w-lg text-[#e6f0f9]">Kuis live, materi, dan latihan pembukuan untuk masyarakat dan UMKM binaan KPwBI Jember.</p>
+      </div>
+      <form id="join" class="card text-[color:var(--ink)] p-6 space-y-4">
+        <h2 class="text-xl font-bold">Masuk dengan PIN sesi</h2>
+        <label class="field">PIN 6 angka<input class="pin-input" name="pin" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required title="Masukkan 6 angka"></label>
+        <label class="field">Nama tampilan<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
+        <label class="field">Saya mengikuti sebagai<select name="segment"></select></label>
+        <button class="btn btn-primary w-full">Masuk arena</button>
+        <p class="muted text-sm">Nama tampilan terlihat di papan skor. Tidak perlu akun atau email.</p>
+        <p id="resume" class="text-sm" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-[76rem] px-5 py-14">
+    <h2 class="text-3xl font-bold">Lima pilar, lima nilai terpisah</h2>
+    <p class="muted mt-2 max-w-2xl">Setiap pilar punya tes awal, kuis live, dan tes akhir sendiri, sehingga kemajuan tiap topik terlihat jelas.</p>
+    <dl id="pillars" class="mt-8 border-t border-[color:var(--line)]"></dl>
+  </section>
+
+  <section class="mx-auto max-w-[76rem] px-5 pb-16 grid gap-5 md:grid-cols-2">
+    <a href="belajar.html" class="card p-6 hover:border-[color:var(--bi-700)]"><h2 class="text-xl font-bold text-[color:var(--bi-900)]">Belajar</h2><p class="muted mt-2">Baca ringkasan kelima pilar dan unduh modul saat host membukanya.</p></a>
+    <a href="siapik.html" class="card p-6 hover:border-[color:var(--bi-700)]"><h2 class="text-xl font-bold text-[color:var(--bi-900)]">Panduan SIAPIK</h2><p class="muted mt-2">Latihan mencatat transaksi usaha dan membaca laporan keuangannya.</p></a>
+  </section>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { PILLARS, SEGMENTS } from './assets/js/data-modules.js';
+  import { $, esc, getTicket, joinWithPin, markDemo, withBusy } from './assets/js/session-gate.js';
+  markDemo();
+  const form = $('#join');
+  form.segment.innerHTML = SEGMENTS.map((s) => `<option>${s}</option>`).join('');
+  form.pin.value = (new URLSearchParams(location.search).get('pin') ?? '').replace(/\D/g, '').slice(0, 6);
+  form.pin.addEventListener('input', () => { form.pin.value = form.pin.value.replace(/\D/g, ''); });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    withBusy($('button', form), async () => {
+      await joinWithPin(form.pin.value, form.nickname.value, form.segment.value);
+      location.href = 'arena.html';
+    });
+  });
+  const ticket = getTicket();
+  if (ticket) {
+    $('#resume').hidden = false;
+    $('#resume').innerHTML = `<a class="link" href="arena.html">Lanjutkan sebagai ${esc(ticket.nickname)} di ${esc(ticket.title)}</a>`;
+  }
+  $('#pillars').innerHTML = PILLARS.map((p) => `
+    <div class="grid gap-1 md:grid-cols-[13rem_1fr_1.4fr] md:gap-6 py-5 border-b border-[color:var(--line)]">
+      <dt class="text-xl font-bold text-[color:var(--bi-900)]">${p.short}</dt>
+      <dd class="font-semibold">${p.id === 'kebanksentralan' ? 'Peran Bank Indonesia' : p.name}</dd>
+      <dd class="muted">${p.summary}</dd>
+    </div>`).join('');
+
+  // Roset guilloche: kurva amplop dengan lima kelopak, satu untuk tiap pilar.
+  const NS = 'http://www.w3.org/2000/svg';
+  for (let n = 0; n < 26; n++) {
+    let d = '';
+    for (let i = 0; i <= 360; i++) {
+      const a = (i / 360) * Math.PI * 2;
+      const r = 150 + n * 9 + (46 + n * 2) * Math.cos(5 * a + n * 0.13) + 16 * Math.cos(25 * a - n * 0.3);
+      d += `${i ? 'L' : 'M'}${(790 + r * 1.15 * Math.sin(a)).toFixed(1)} ${(280 - r * Math.cos(a)).toFixed(1)}`;
+    }
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', d);
+    $('#lines').append(path);
+  }
+</script>
+</body>
+</html>

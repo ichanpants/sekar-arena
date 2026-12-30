@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitoring | SEKAR Arena</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html" aria-current="page">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[76rem] px-5 py-8">
+  <section id="login" hidden></section>
+  <section id="view" hidden>
+    <header class="report-header"><p class="text-xl font-extrabold">SEKAR Arena</p><p>Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual</p><p id="print-meta"></p></header>
+    <div class="flex flex-wrap items-end gap-4 no-print">
+      <h1 class="text-3xl font-extrabold mr-auto">Monitoring</h1>
+      <label class="field w-full sm:w-80">Sesi<select id="session"></select></label>
+      <button id="example" type="button" class="btn btn-outline" data-demo-only hidden>Muat data contoh</button>
+    </div>
+    <p id="empty" class="card p-6 mt-6" hidden>Belum ada sesi. Sesi muncul di sini setelah dibuat oleh host.</p>
+
+    <div id="data" hidden>
+      <p id="meta" class="mt-5 muted"></p>
+      <section class="card p-6 mt-4">
+        <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1"><h2 class="text-xl font-bold mr-auto">Rata-rata pre-test dan post-test</h2>
+          <p class="text-sm"><span class="legend-key" style="background:var(--bi-400)"></span>Pre-test <span class="legend-key ml-4" style="background:var(--bi-900)"></span>Post-test</p></div>
+        <p class="muted text-sm">Skala 0 sampai 100 per pilar.</p>
+        <div id="chart" class="chart mt-4"></div>
+      </section>
+
+      <section class="card p-6 mt-6">
+        <div class="flex flex-wrap items-end gap-4"><h2 class="text-xl font-bold mr-auto">Rekap lima pilar</h2>
+          <div class="flex flex-wrap items-end gap-3 no-print"><label class="field">Pemisah CSV<select id="format"></select></label>
+          <button id="pack" type="button" class="btn btn-primary">Unduh semua (ZIP)</button><button id="print" type="button" class="btn btn-outline">Cetak</button></div></div>
+        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Pilar</th><th class="r">Skala mentah</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Gain ternorm.</th><th class="r">Kuis live</th><th class="r">n pre/post/gain</th><th class="no-print"><span class="sr-only">Unduh</span></th></tr></thead><tbody id="summary"></tbody></table></div>
+        <p class="muted text-sm mt-3">Gain dihitung hanya dari peserta yang mengerjakan pre-test dan post-test, sehingga bisa berbeda dari selisih kedua rata-rata. Gain ternormalisasi adalah bagian dari ruang peningkatan yang tercapai (0 sampai 1).</p>
+      </section>
+
+      <section class="card p-6 mt-6">
+        <div class="flex flex-wrap items-end gap-4"><h2 class="text-xl font-bold mr-auto">Nilai peserta</h2><label class="field no-print">Pilar<select id="pillar"></select></label></div>
+        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Nama</th><th>Segmen</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Poin live</th><th class="r">Streak terbaik</th></tr></thead><tbody id="rows"></tbody></table></div>
+      </section>
+    </div>
+
+    <section class="card p-6 mt-6 no-print">
+      <h2 class="text-xl font-bold">Laporan Microsoft 365</h2>
+      <p class="muted text-sm mt-1">Laporan tampil bila Anda sudah masuk dengan akun Microsoft 365 yang berwenang. Tautan hanya disimpan di perangkat ini.</p>
+      <div id="embeds" class="mt-4 grid gap-6 lg:grid-cols-2"></div>
+    </section>
+  </section>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { PHASES, PILLARS, testMax } from './assets/js/data-modules.js';
+  import { checkEmbedUrl, exportPack, mountEmbed } from './assets/js/m365-bridge.js';
+  import { CSV_FORMATS, buildPillarPack, buildRows, formatGain, formatNumber, renderPrePostChart, saveFile } from './assets/js/report-pillars.js';
+  import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js';
+  import { getApi, isDemo } from './assets/js/supabase-client.js';
+
+  markDemo();
+  const api = await getApi();
+  await requireStaff($('#login'), ['host', 'monitoring']);
+  $('#view').hidden = false;
+
+  let sessions = [];
+  let data = null;
+  let summaries = [];
+  let timer;
+
+  $('#format').innerHTML = Object.entries(CSV_FORMATS).map(([id, f]) => `<option value="${id}">${f.label}</option>`).join('');
+  $('#pillar').innerHTML = PILLARS.map((p) => `<option value="${p.id}">${p.short}</option>`).join('');
+  const format = () => CSV_FORMATS[$('#format').value];
+
+  async function loadSessions(selected) {
+    sessions = (await withBusy(null, () => api.listSessions())) ?? [];
+    $('#session').innerHTML = sessions.map((s) => `<option value="${s.id}">${esc(s.title)} (PIN ${s.pin})</option>`).join('');
+    if (selected) $('#session').value = selected;
+    $('#empty').hidden = sessions.length > 0;
+    $('#data').hidden = !sessions.length;
+    if (sessions.length) await refresh();
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    const id = $('#session').value;
+    try {
+      const [session, participants, scores, sums] = await Promise.all([api.getSession(id), api.listParticipants(id), api.listScores(id), api.listSummaries(id)]);
+      if (id !== $('#session').value) return;
+      const next = JSON.stringify([session, participants, scores]);
+      if (next !== refresh.last) {
+        refresh.last = next;
+        data = { session, participants, scores };
+        summaries = sums.map((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, /^(avg|n)_/.test(k) && v !== null ? Number(v) : v])));
+        paint();
+      }
+    } catch (error) { if (!error.code) console.error(error); toast(error.message, 'warn'); }
+    timer = setTimeout(refresh, isDemo ? 2000 : 5000);
+  }
+
+  function paint() {
+    const { session, participants } = data;
+    const meta = `${session.title}, ${new Date(session.created_at).toLocaleDateString('id-ID', { dateStyle: 'long' })}. ${participants.length} peserta. Tahap: ${PHASES.find((p) => p.id === session.phase).label}.`;
+    $('#meta').textContent = meta;
+    $('#print-meta').textContent = meta;
+    renderPrePostChart($('#chart'), summaries);
+    $('#summary').innerHTML = PILLARS.map((p) => {
+      const s = summaries.find((x) => x.pillar === p.id) ?? {};
+      return `<tr><td><strong>${p.short}</strong></td><td class="r">0–${testMax(p.id)}</td><td class="r">${formatNumber(s.avg_pre)}</td><td class="r">${formatNumber(s.avg_post)}</td><td class="r font-bold">${formatGain(s.avg_gain)}</td><td class="r">${formatNumber(s.n_gain, 2)}</td><td class="r">${formatNumber(s.avg_live)}</td><td class="r">${s.n_pre ?? 0} / ${s.n_post ?? 0} / ${s.n_paired ?? 0}</td><td class="r no-print"><button type="button" class="btn btn-outline btn-small whitespace-nowrap" data-export="${p.id}" aria-label="Unduh CSV dan manifest ${p.short}">Unduh</button></td></tr>`;
+    }).join('');
+    paintRows();
+  }
+  function paintRows() {
+    const rows = buildRows($('#pillar').value, data.participants, data.scores);
+    $('#rows').innerHTML = rows.length ? rows.map((r) => `<tr><td>${esc(r.nickname)}</td><td>${esc(r.segment)}</td><td class="r">${formatNumber(r.pre)}</td><td class="r">${formatNumber(r.post)}</td><td class="r font-bold">${formatGain(r.gain)}</td><td class="r">${formatNumber(r.livePoints, 0)}</td><td class="r">${r.bestStreak ?? '–'}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">Belum ada nilai untuk pilar ini.</td></tr>';
+  }
+
+  $('#session').addEventListener('change', refresh);
+  $('#pillar').addEventListener('change', paintRows);
+  $('#print').addEventListener('click', () => print());
+  $('#example').addEventListener('click', (e) => withBusy(e.target, async () => loadSessions((await api.seedExample()).id)));
+  $('#summary').addEventListener('click', (e) => {
+    const id = e.target.dataset.export;
+    if (id) withBusy(e.target, async () => { for (const f of await buildPillarPack(id, data, format())) saveFile(f.name, f.text, 'text/plain'); });
+  });
+  $('#pack').addEventListener('click', (e) => withBusy(e.target, async () => { const pack = await exportPack(data, format()); saveFile(pack.name, pack.blob); }));
+  let resizeTimer;
+  addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => data && renderPrePostChart($('#chart'), summaries), 150); });
+
+  // --- embed_slot
+  const SLOTS = [['excel', 'Excel di SharePoint'], ['powerbi', 'Power BI internal']];
+  for (const [id, title] of SLOTS) {
+    const store = `sekar-arena-embed-${id}`;
+    const slot = document.createElement('div');
+    slot.innerHTML = `<h3 class="font-bold">${title}</h3><form class="mt-2 flex flex-wrap gap-2"><input class="flex-1 min-w-0 px-3 min-h-[2.75rem] border border-[#a9b9c9] rounded-lg" name="url" aria-label="Tautan embed ${title}" placeholder="Tempel tautan atau kode embed" required><button class="btn btn-outline">Pasang</button></form><div class="mt-3" data-frame></div>`;
+    $('#embeds').append(slot);
+    const mount = (url) => {
+      mountEmbed($('[data-frame]', slot), url, title);
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'link text-sm mt-2', textContent: 'Lepas laporan' });
+      remove.addEventListener('click', () => { localStorage.removeItem(store); $('[data-frame]', slot).replaceChildren(); });
+      $('[data-frame]', slot).append(remove);
+    };
+    $('form', slot).addEventListener('submit', (event) => {
+      event.preventDefault();
+      const { url, error } = checkEmbedUrl(event.target.url.value);
+      if (error) return toast(error, 'warn');
+      localStorage.setItem(store, url);
+      event.target.reset();
+      mount(url);
+    });
+    const saved = checkEmbedUrl(localStorage.getItem(store) ?? '');
+    if (saved.url) mount(saved.url);
+  }
+
+  await loadSessions();
+</script>
+</body>
+</html>

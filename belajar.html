@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Belajar Lima Pilar | SEKAR Arena</title>
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html" aria-current="page">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[76rem] px-5 py-10">
+  <h1 class="text-4xl font-extrabold">Belajar</h1>
+  <p class="muted mt-2 max-w-2xl">Ringkasan selalu terbuka. Modul lengkap bisa diunduh selama host membukanya.</p>
+  <p id="gate" class="card p-4 mt-6"></p>
+  <div id="list" class="mt-8 space-y-5"></div>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { MATERIALS, PILLARS } from './assets/js/data-modules.js';
+  import { canDownload, downloadMaterial } from './assets/js/drive-proxy.js';
+  import { $, esc, getTicket, leaveSession, markDemo, timeLeft, toast, watchState, withBusy } from './assets/js/session-gate.js';
+
+  markDemo();
+  let materials = {};
+  let ticket = getTicket();
+
+  $('#list').innerHTML = PILLARS.map((p) => `
+    <section class="card p-6 grid gap-6 md:grid-cols-[1.3fr_1fr]" id="${p.id}">
+      <div><h2 class="text-2xl font-bold text-[color:var(--bi-900)]">${p.name}</h2>
+        <ul class="mt-3 space-y-2 list-disc pl-5">${p.points.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+      <div><h3 class="font-bold">Modul</h3><ul class="mt-2">${MATERIALS.filter((m) => m.pillar === p.id).map((m) => `
+        <li class="py-3 border-t border-[color:var(--line)]"><p class="font-semibold">${m.title}</p>
+          <div class="mt-2 flex flex-wrap items-center gap-3" data-material="${m.key}"><span class="badge"></span><button type="button" class="btn btn-outline btn-small">Unduh</button></div></li>`).join('')}</ul></div>
+    </section>`).join('');
+
+  function paint(now = Date.now) {
+    for (const row of document.querySelectorAll('[data-material]')) {
+      const check = canDownload(materials[row.dataset.material], now());
+      const badge = $('.badge', row);
+      badge.className = `badge ${check.allowed ? 'badge-ttl' : 'badge-lock'}`;
+      badge.textContent = check.allowed ? `Sisa ${timeLeft(check.expiresAt, now())}` : check.reason === 'MATERI_KEDALUWARSA' ? 'Waktu habis' : 'Terkunci';
+      $('button', row).hidden = !check.allowed;
+    }
+  }
+  for (const row of document.querySelectorAll('[data-material]')) {
+    const button = $('button', row);
+    button.addEventListener('click', () => withBusy(button, async () => {
+      await downloadMaterial(ticket, row.dataset.material, materials[row.dataset.material]);
+      toast('Modul diunduh.');
+    }));
+  }
+  const askPin = () => { $('#gate').innerHTML = '<a class="link font-semibold" href="index.html">Masuk dengan PIN sesi</a> untuk mengunduh modul.'; };
+
+  paint();
+  if (!ticket) askPin();
+  else {
+    $('#gate').innerHTML = `Masuk sebagai <strong>${esc(ticket.nickname)}</strong> di ${esc(ticket.title)}. <a class="link font-semibold" href="arena.html">Kembali ke arena</a>`;
+    watchState(ticket, {
+      onState(state, now) { materials = state.materials; paint(now); },
+      onError(error) { if (error.code === 'TOKEN_TIDAK_VALID') { leaveSession(); ticket = null; materials = {}; paint(); askPin(); } },
+    });
+  }
+</script>
+</body>
+</html>

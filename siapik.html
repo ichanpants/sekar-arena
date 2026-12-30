@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panduan SIAPIK untuk UMKM | SEKAR Arena</title>
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html" aria-current="page">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html">Monitoring</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[76rem] px-5 py-10">
+  <h1 class="text-4xl font-extrabold">Panduan SIAPIK</h1>
+  <p class="muted mt-2 max-w-2xl">SIAPIK adalah aplikasi pencatatan keuangan gratis dari Bank Indonesia untuk usaha mikro dan kecil. Di sini Anda berlatih dulu sebelum memakai aplikasinya.</p>
+  <p class="mt-3"><a id="official" class="link font-semibold" target="_blank" rel="noopener">Buka halaman resmi SIAPIK</a></p>
+
+  <section class="mt-10">
+    <div class="flex flex-wrap items-baseline gap-3"><h2 class="text-2xl font-bold">Lima langkah memulai</h2><span id="progress" class="muted num"></span></div>
+    <div id="guide" class="mt-4 space-y-3"></div>
+  </section>
+
+  <section class="mt-12">
+    <h2 class="text-2xl font-bold" id="case-title"></h2>
+    <p id="case-intro" class="muted mt-1"></p>
+    <div class="mt-5 grid gap-6 lg:grid-cols-[1fr_1.15fr] items-start">
+      <div class="space-y-5">
+        <ol id="events" class="card p-5 pl-9 space-y-2 list-decimal"></ol>
+        <form id="tx" class="card p-5 space-y-4">
+          <label class="field">Jenis transaksi<select name="type"></select></label>
+          <label class="field">Jumlah (Rp)<input name="amount" inputmode="numeric" autocomplete="off" required></label>
+          <button class="btn btn-primary w-full">Catat transaksi</button>
+        </form>
+        <div class="flex flex-wrap gap-3">
+          <button id="check" type="button" class="btn btn-outline">Periksa hasil</button>
+          <button id="solve" type="button" class="btn btn-outline">Lihat contoh jawaban</button>
+          <button id="clear" type="button" class="btn btn-warn">Kosongkan</button>
+        </div>
+        <p id="verdict" class="card p-4" role="status" hidden></p>
+      </div>
+      <div class="space-y-5">
+        <div class="card p-5"><h3 class="font-bold text-lg">Catatan transaksi</h3><ul id="ledger" class="mt-2"></ul></div>
+        <div id="reports" class="grid gap-5 sm:grid-cols-2"></div>
+      </div>
+    </div>
+    <p class="muted text-sm mt-5">Latihan ini hanya tersimpan di perangkat Anda dan tidak terhubung ke aplikasi SIAPIK.</p>
+  </section>
+</main>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { SIAPIK_CASE, SIAPIK_STEPS, SIAPIK_URL, TX_TYPES } from './assets/js/data-modules.js';
+  import { $, markDemo, toast } from './assets/js/session-gate.js';
+
+  markDemo();
+  const STORE = 'sekar-arena-siapik';
+  const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null') ?? { done: {}, ledger: [] };
+  const save = () => localStorage.setItem(STORE, JSON.stringify(saved));
+  const rp = (n) => (n < 0 ? '−' : '') + 'Rp' + Math.abs(n).toLocaleString('id-ID');
+  const typeOf = (id) => TX_TYPES.find((t) => t.id === id);
+
+  $('#official').href = SIAPIK_URL;
+  $('#case-title').textContent = SIAPIK_CASE.title;
+  $('#case-intro').textContent = SIAPIK_CASE.intro;
+  $('#events').innerHTML = SIAPIK_CASE.events.map((e) => `<li>${e.text}</li>`).join('');
+
+  // --- langkah
+  const total = SIAPIK_STEPS.reduce((n, s) => n + s.items.length, 0);
+  const paintProgress = () => { $('#progress').textContent = `${Object.values(saved.done).filter(Boolean).length} dari ${total} selesai`; };
+  $('#guide').innerHTML = SIAPIK_STEPS.map((s, i) => `<details class="card p-5" ${i ? '' : 'open'}><summary class="font-bold text-lg cursor-pointer">${i + 1}. ${s.title}</summary>
+    <div class="mt-3 space-y-2">${s.items.map((item, j) => `<label class="flex gap-3 items-start"><input type="checkbox" class="mt-1.5 h-4 w-4 accent-[#0a4f8a]" data-id="${s.id}-${j}" ${saved.done[`${s.id}-${j}`] ? 'checked' : ''}><span>${item}</span></label>`).join('')}</div></details>`).join('');
+  $('#guide').addEventListener('change', (e) => { saved.done[e.target.dataset.id] = e.target.checked; save(); paintProgress(); });
+  paintProgress();
+
+  // --- latihan
+  const form = $('#tx');
+  form.type.innerHTML = TX_TYPES.map((t) => `<option value="${t.id}">${t.label}</option>`).join('');
+  form.amount.addEventListener('input', () => {
+    const n = Number(form.amount.value.replace(/\D/g, '').slice(0, 12));
+    form.amount.value = n ? n.toLocaleString('id-ID') : '';
+  });
+
+  function balances(ledger) {
+    const acc = { kas: 0, piutang: 0, peralatan: 0, utang: 0, modal: 0, pendapatan: 0, biaya: 0, prive: 0 };
+    const flow = { Operasional: 0, Investasi: 0, Pendanaan: 0 };
+    for (const { type, amount } of ledger) {
+      const t = typeOf(type);
+      for (const [name, sign] of Object.entries(t.fx)) acc[name] += sign * amount;
+      if (t.flow) flow[t.flow] += t.fx.kas * amount;
+    }
+    const laba = acc.pendapatan - acc.biaya;
+    return { ...acc, flow, laba, aset: acc.kas + acc.piutang + acc.peralatan, modalAkhir: acc.modal + laba - acc.prive };
+  }
+
+  const report = (title, rows, note) => `<div class="card p-5"><h3 class="font-bold text-lg">${title}</h3><table class="table mt-2"><tbody>${rows.map(([a, b, strong]) => `<tr class="${strong ? 'font-bold' : ''}"><td>${a}</td><td class="r whitespace-nowrap">${rp(b)}</td></tr>`).join('')}</tbody></table><p class="muted text-sm mt-3">${note}</p></div>`;
+
+  function paint() {
+    const b = balances(saved.ledger);
+    $('#ledger').innerHTML = saved.ledger.length ? saved.ledger.map((t, i) => `<li class="flex items-center gap-3 py-2 border-b border-[color:var(--line)]"><span class="flex-1">${typeOf(t.type).label}</span><span class="num font-semibold">${rp(t.amount)}</span><button type="button" class="btn btn-outline btn-small" data-remove="${i}" aria-label="Hapus transaksi ${i + 1}">Hapus</button></li>`).join('') : '<li class="muted">Belum ada transaksi. Mulai dari setoran modal.</li>';
+    $('#reports').innerHTML =
+      report('Laba rugi', [['Pendapatan', b.pendapatan], ['Biaya', b.biaya], [b.laba < 0 ? 'Rugi' : 'Laba', b.laba, true]], 'Pengambilan pribadi tidak dihitung sebagai biaya.') +
+      report('Arus kas', [['Operasional', b.flow.Operasional], ['Investasi', b.flow.Investasi], ['Pendanaan', b.flow.Pendanaan], ['Kas akhir', b.kas, true]], b.kas < 0 ? 'Kas tidak mungkin minus. Periksa transaksi yang terlewat.' : 'Penjualan kredit belum masuk ke sini.') +
+      `<div class="sm:col-span-2">${report('Neraca', [['Kas', b.kas], ['Piutang', b.piutang], ['Peralatan', b.peralatan], ['Total aset', b.aset, true], ['Utang', b.utang], ['Modal akhir (modal + laba − prive)', b.modalAkhir], ['Total utang dan modal', b.utang + b.modalAkhir, true]], 'Total aset selalu sama dengan total utang dan modal.')}</div>`;
+    $('#verdict').hidden = true;
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const amount = Number(form.amount.value.replace(/\D/g, ''));
+    if (!amount) return toast('Isi jumlah transaksi.', 'warn');
+    saved.ledger.push({ type: form.type.value, amount });
+    save(); paint();
+    form.amount.value = '';
+  });
+  $('#ledger').addEventListener('click', (e) => {
+    if (e.target.dataset.remove === undefined) return;
+    saved.ledger.splice(Number(e.target.dataset.remove), 1); save(); paint();
+  });
+  $('#clear').addEventListener('click', () => {
+    if (saved.ledger.length && !confirm('Hapus semua catatan latihan?')) return;
+    saved.ledger = []; save(); paint();
+  });
+  $('#solve').addEventListener('click', () => {
+    if (saved.ledger.length && !confirm('Ganti catatan Anda dengan contoh jawaban?')) return;
+    saved.ledger = SIAPIK_CASE.events.map(({ type, amount }) => ({ type, amount })); save(); paint();
+  });
+  $('#check').addEventListener('click', () => {
+    const key = (t) => `${t.type}:${t.amount}`;
+    const mine = saved.ledger.map(key);
+    const missing = [];
+    SIAPIK_CASE.events.forEach((e, i) => {
+      const at = mine.indexOf(key(e));
+      if (at < 0) missing.push(i + 1); else mine.splice(at, 1);
+    });
+    const verdict = $('#verdict');
+    verdict.hidden = false;
+    const extra = mine.length ? ` Ada ${mine.length} catatan yang tidak cocok dengan soal.` : '';
+    verdict.textContent = missing.length
+      ? `Kejadian nomor ${missing.join(', ')} belum dicatat dengan tepat.${extra}`
+      : extra ? extra.trim() : 'Tepat semua. Usaha Bu Sari laba Rp950.000, tetapi Rp300.000 di antaranya masih berupa piutang.';
+  });
+  paint();
+</script>
+</body>
+</html>
