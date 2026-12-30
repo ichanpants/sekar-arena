@@ -2,7 +2,7 @@
 //
 // QUESTIONS tidak memuat jawaban. Di mode Supabase, jawaban hanya ada di tabel
 // question_keys (tertutup bagi peserta) dan penilaian dilakukan di server.
-// DEMO_KEYS hanya dipakai backend demo. Untuk rilis publik, kosongkan menjadi {}.
+// DEMO_KEYS hanya dipakai backend demo dan sengaja kosong di rilis publik.
 
 export const APP = {
   name: 'SEKAR Arena',
@@ -175,60 +175,9 @@ export const findQuestion = (id) => Object.values(QUESTIONS[pillarOf(id)]).flat(
 export const testMax = (pillar, topic = pillar) =>
   getPillar(pillar).weight * getQuestions(topic, 'test').filter((x) => pillarOf(x.id) === pillar).length;
 
-const k = (correct, explanation) => ({ correct, explanation });
-
-export const DEMO_KEYS = {
-  'ekd-t1': k(1, 'QRIS menyatukan berbagai kode QR sehingga satu kode bisa dibayar dari banyak aplikasi.'),
-  'ekd-t2': k(2, 'Tangkapan layar mudah dipalsukan. Dana yang masuk hanya bisa dipastikan dari sisi pedagang.'),
-  'ekd-t3': k(0, 'BI-FAST berjalan real-time dan beroperasi 24 jam sehari, 7 hari seminggu.'),
-  'ekd-t4': k(3, 'QRIS dinamis dibuat untuk tiap transaksi sehingga nominalnya sudah termuat.'),
-  'ekd-t5': k(1, 'MDR adalah biaya bagi pedagang dan tidak boleh dibebankan kepada pembeli.'),
-  'ekd-l1': k(0, 'QRIS: Quick Response Code Indonesian Standard.'),
-  'ekd-l2': k(2, 'Kode ditampilkan oleh pembeli, jadi disebut Customer Presented Mode (CPM).'),
-  'ekd-l3': k(1, 'Nilai uang elektronik disetor lebih dulu, lalu disimpan di server atau chip.'),
-  'ekd-l4': k(3, 'SNAP menstandarkan sambungan antarsistem pembayaran.'),
-  'ekd-l5': k(0, 'Riwayat digital memudahkan pencatatan dan penelusuran transaksi.'),
-  'peka-t1': k(3, 'Petugas resmi tidak pernah meminta OTP. Hubungi bank lewat kontak resminya.'),
-  'peka-t2': k(1, 'PeKA: Peduli, Kenali, Adukan.'),
-  'peka-t3': k(0, 'Penyelenggara wajib menangani pengaduan lebih dulu. Bila belum selesai, lanjutkan ke BICARA 131.'),
-  'peka-t4': k(2, 'Berkas APK dari nomor asing dapat memasang aplikasi pencuri data.'),
-  'peka-t5': k(1, 'Mengenali manfaat, biaya, dan risiko membantu memilih produk yang sesuai.'),
-  'peka-l1': k(2, 'BICARA dapat dihubungi di 131.'),
-  'peka-l2': k(0, 'Phishing memancing korban menyerahkan data lewat situs atau pesan tiruan.'),
-  'peka-l3': k(3, 'PIN yang terkait data pribadi mudah ditebak.'),
-  'peka-l4': k(1, 'Memeriksa nama pedagang dan nominal mencegah salah bayar dan stiker QRIS palsu.'),
-  'peka-l5': k(0, 'Bukti dan kronologi mempercepat penanganan. PIN dan OTP tidak pernah diperlukan.'),
-  'cbp-t1': k(2, '3D: Dilihat, Diraba, Diterawang.'),
-  'cbp-t2': k(0, 'Uang yang disimpan rata lebih awet dan mudah dikenali keasliannya.'),
-  'cbp-t3': k(3, 'Kewajiban penggunaan Rupiah diatur dalam UU No. 7 Tahun 2011 tentang Mata Uang.'),
-  'cbp-t4': k(1, 'Mengedarkan uang yang diketahui palsu adalah tindak pidana. Mintalah klarifikasi.'),
-  'cbp-t5': k(2, 'Paham Rupiah berarti bijak bertransaksi, berbelanja, dan berhemat.'),
-  'cbp-l1': k(0, 'Rp100.000 menampilkan Soekarno dan Mohammad Hatta.'),
-  'cbp-l2': k(3, '5 Jangan: dilipat, dicoret, distapler, diremas, dan dibasahi.'),
-  'cbp-l3': k(1, 'UU No. 7 Tahun 2011 mengatur tentang Mata Uang.'),
-  'cbp-l4': k(2, 'Tanda air (watermark) terlihat saat uang diterawang ke arah cahaya.'),
-  'cbp-l5': k(0, 'Bank Indonesia berwenang mengeluarkan, mengedarkan, dan menarik uang Rupiah.'),
-  'kebanksentralan-t1': k(1, 'Inflasi bersifat umum dan terus-menerus, bukan kenaikan satu barang sesaat.'),
-  'kebanksentralan-t2': k(3, 'BI-Rate adalah suku bunga kebijakan Bank Indonesia.'),
-  'kebanksentralan-t3': k(0, 'Stabilitas nilai Rupiah tecermin pada inflasi dan nilai tukar.'),
-  'kebanksentralan-t4': k(2, 'TPID adalah Tim Pengendalian Inflasi Daerah.'),
-  'kebanksentralan-t5': k(1, 'Suku bunga yang lebih tinggi menahan permintaan sehingga tekanan harga mereda.'),
-  'kebanksentralan-l1': k(2, 'Lembaga Penjamin Simpanan (LPS) menjamin simpanan sesuai ketentuannya.'),
-  'kebanksentralan-l2': k(0, 'K keempat adalah komunikasi efektif, untuk menjaga ekspektasi masyarakat.'),
-  'kebanksentralan-l3': k(3, 'OJK mengawasi bank secara individual (mikroprudensial).'),
-  'kebanksentralan-l4': k(1, 'BPS mengumumkan angka inflasi secara berkala.'),
-  'kebanksentralan-l5': k(0, 'Kebijakan makroprudensial melihat sistem keuangan secara keseluruhan.'),
-  'siapik-t1': k(2, 'Bila tercampur, laba dan kas usaha tidak dapat dibaca dengan benar.'),
-  'siapik-t2': k(0, 'Laba = 500.000 − 350.000 = Rp150.000.'),
-  'siapik-t3': k(3, 'Pendapatan diakui, sedangkan tagihannya dicatat sebagai piutang.'),
-  'siapik-t4': k(1, 'Neraca memotret aset, kewajiban, dan modal pada satu tanggal.'),
-  'siapik-t5': k(2, 'Pengambilan untuk keperluan pribadi mengurangi modal, bukan biaya usaha.'),
-  'siapik-l1': k(0, 'SIAPIK membantu usaha mikro dan kecil mencatat transaksi dan menyusun laporan.'),
-  'siapik-l2': k(1, 'Aset selalu sama dengan kewajiban ditambah modal.'),
-  'siapik-l3': k(3, 'Laba dari penjualan kredit belum menjadi kas sampai piutangnya dibayar.'),
-  'siapik-l4': k(2, 'Mencatat segera mencegah transaksi terlupa.'),
-  'siapik-l5': k(1, 'Laporan membantu penilaian, tetapi tidak menjamin persetujuan.'),
-};
+// Kunci jawaban hanya ada di database dan folder private/ (tidak ikut dipublikasikan).
+// Untuk mode demo lokal, salin isi private/demo-keys.js ke sini tanpa di-commit.
+export const DEMO_KEYS = {};
 
 // `key` harus sama dengan kunci di Script Property MATERIAL_MAP pada Apps Script.
 // Jangan pernah menaruh URL atau ID Google Drive di sini.

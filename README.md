@@ -23,7 +23,7 @@ python -m http.server 5173
 
 Buka `http://localhost:5173`. Membuka berkas langsung (`file://`) tidak bisa karena modul JavaScript butuh server HTTP.
 
-Selama Supabase belum diatur, aplikasi berjalan dalam **mode demo**. Data tersimpan di browser itu saja, jadi ponsel lain tidak bisa ikut. Untuk mencobanya, buka `host.html` di satu tab, buat sesi, lalu masuk sebagai peserta di tab lain. Di halaman Host ada tombol untuk menambah 8, 50, atau 300 pemain simulasi yang ikut menjawab. Di `monitoring.html` ada tombol "Muat data contoh".
+Bila `CONFIG` di `supabase-client.js` dikosongkan dan `DEMO_KEYS` diisi dari `private/demo-keys.js`, aplikasi berjalan dalam **mode demo**. Data tersimpan di browser itu saja, jadi ponsel lain tidak bisa ikut. Untuk mencobanya, buka `host.html` di satu tab, buat sesi, lalu masuk sebagai peserta di tab lain. Di halaman Host ada tombol untuk menambah 8, 50, atau 300 pemain simulasi yang ikut menjawab. Di `monitoring.html` ada tombol "Muat data contoh".
 
 ## Menyiapkan versi produksi
 
@@ -32,7 +32,7 @@ Selama Supabase belum diatur, aplikasi berjalan dalam **mode demo**. Data tersim
 2. Buat akun staf di Authentication > Users dan matikan pendaftaran mandiri.
 3. Beri peran `host` atau `monitoring` (contoh perintahnya ada di awal `schema.sql`). Staf perlu keluar lalu masuk lagi setelah peran diubah.
 4. Isi `CONFIG` di `assets/js/supabase-client.js` dengan URL proyek dan anon/publishable key.
-5. Kosongkan `DEMO_KEYS` di `assets/js/data-modules.js` menjadi `{}`. Berkas itu bisa dibaca siapa pun, sedangkan di mode ini kunci jawaban diambil dari database.
+5. Jalankan juga `private/seed-kunci.sql` untuk mengisi kunci jawaban. Folder `private/` tidak ikut ke GitHub, jadi simpan salinannya.
 
 ### 2. Proxy materi (Apps Script)
 1. Simpan modul di Google Drive dengan akses private.

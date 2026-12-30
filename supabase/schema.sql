@@ -1,5 +1,5 @@
 -- SEKAR Arena: skema Supabase (Postgres 15+)
--- Jalankan seluruh berkas ini sekali di SQL Editor pada proyek baru.
+-- Jalankan seluruh berkas ini sekali di SQL Editor pada proyek baru, lalu private/seed-kunci.sql.
 --
 -- Model akses
 --   anon (peserta)       : TANPA akses tabel. Hanya RPC join_session, get_session_state,
@@ -599,57 +599,4 @@ grant execute on function
   to anon, authenticated;
 grant execute on function public.proxy_check_material(text, uuid, text) to service_role;
 
--- ============================================================ seed kunci jawaban
--- Harus cocok dengan QUESTIONS dan DEMO_KEYS di assets/js/data-modules.js.
-
-insert into public.question_keys (id, pillar, kind, position, correct, weight, explanation) values
-  ('ekd-t1','ekd','test',0,1,10,'QRIS menyatukan berbagai kode QR sehingga satu kode bisa dibayar dari banyak aplikasi.'),
-  ('ekd-t2','ekd','test',1,2,10,'Tangkapan layar mudah dipalsukan. Dana yang masuk hanya bisa dipastikan dari sisi pedagang.'),
-  ('ekd-t3','ekd','test',2,0,10,'BI-FAST berjalan real-time dan beroperasi 24 jam sehari, 7 hari seminggu.'),
-  ('ekd-t4','ekd','test',3,3,10,'QRIS dinamis dibuat untuk tiap transaksi sehingga nominalnya sudah termuat.'),
-  ('ekd-t5','ekd','test',4,1,10,'MDR adalah biaya bagi pedagang dan tidak boleh dibebankan kepada pembeli.'),
-  ('ekd-l1','ekd','live',0,0,10,'QRIS: Quick Response Code Indonesian Standard.'),
-  ('ekd-l2','ekd','live',1,2,10,'Kode ditampilkan oleh pembeli, jadi disebut Customer Presented Mode (CPM).'),
-  ('ekd-l3','ekd','live',2,1,10,'Nilai uang elektronik disetor lebih dulu, lalu disimpan di server atau chip.'),
-  ('ekd-l4','ekd','live',3,3,10,'SNAP menstandarkan sambungan antarsistem pembayaran.'),
-  ('ekd-l5','ekd','live',4,0,10,'Riwayat digital memudahkan pencatatan dan penelusuran transaksi.'),
-  ('peka-t1','peka','test',0,3,5,'Petugas resmi tidak pernah meminta OTP. Hubungi bank lewat kontak resminya.'),
-  ('peka-t2','peka','test',1,1,5,'PeKA: Peduli, Kenali, Adukan.'),
-  ('peka-t3','peka','test',2,0,5,'Penyelenggara wajib menangani pengaduan lebih dulu. Bila belum selesai, lanjutkan ke BICARA 131.'),
-  ('peka-t4','peka','test',3,2,5,'Berkas APK dari nomor asing dapat memasang aplikasi pencuri data.'),
-  ('peka-t5','peka','test',4,1,5,'Mengenali manfaat, biaya, dan risiko membantu memilih produk yang sesuai.'),
-  ('peka-l1','peka','live',0,2,5,'BICARA dapat dihubungi di 131.'),
-  ('peka-l2','peka','live',1,0,5,'Phishing memancing korban menyerahkan data lewat situs atau pesan tiruan.'),
-  ('peka-l3','peka','live',2,3,5,'PIN yang terkait data pribadi mudah ditebak.'),
-  ('peka-l4','peka','live',3,1,5,'Memeriksa nama pedagang dan nominal mencegah salah bayar dan stiker QRIS palsu.'),
-  ('peka-l5','peka','live',4,0,5,'Bukti dan kronologi mempercepat penanganan. PIN dan OTP tidak pernah diperlukan.'),
-  ('cbp-t1','cbp','test',0,2,3,'3D: Dilihat, Diraba, Diterawang.'),
-  ('cbp-t2','cbp','test',1,0,3,'Uang yang disimpan rata lebih awet dan mudah dikenali keasliannya.'),
-  ('cbp-t3','cbp','test',2,3,3,'Kewajiban penggunaan Rupiah diatur dalam UU No. 7 Tahun 2011 tentang Mata Uang.'),
-  ('cbp-t4','cbp','test',3,1,3,'Mengedarkan uang yang diketahui palsu adalah tindak pidana. Mintalah klarifikasi.'),
-  ('cbp-t5','cbp','test',4,2,3,'Paham Rupiah berarti bijak bertransaksi, berbelanja, dan berhemat.'),
-  ('cbp-l1','cbp','live',0,0,3,'Rp100.000 menampilkan Soekarno dan Mohammad Hatta.'),
-  ('cbp-l2','cbp','live',1,3,3,'5 Jangan: dilipat, dicoret, distapler, diremas, dan dibasahi.'),
-  ('cbp-l3','cbp','live',2,1,3,'UU No. 7 Tahun 2011 mengatur tentang Mata Uang.'),
-  ('cbp-l4','cbp','live',3,2,3,'Tanda air (watermark) terlihat saat uang diterawang ke arah cahaya.'),
-  ('cbp-l5','cbp','live',4,0,3,'Bank Indonesia berwenang mengeluarkan, mengedarkan, dan menarik uang Rupiah.'),
-  ('kebanksentralan-t1','kebanksentralan','test',0,1,4,'Inflasi bersifat umum dan terus-menerus, bukan kenaikan satu barang sesaat.'),
-  ('kebanksentralan-t2','kebanksentralan','test',1,3,4,'BI-Rate adalah suku bunga kebijakan Bank Indonesia.'),
-  ('kebanksentralan-t3','kebanksentralan','test',2,0,4,'Stabilitas nilai Rupiah tecermin pada inflasi dan nilai tukar.'),
-  ('kebanksentralan-t4','kebanksentralan','test',3,2,4,'TPID adalah Tim Pengendalian Inflasi Daerah.'),
-  ('kebanksentralan-t5','kebanksentralan','test',4,1,4,'Suku bunga yang lebih tinggi menahan permintaan sehingga tekanan harga mereda.'),
-  ('kebanksentralan-l1','kebanksentralan','live',0,2,4,'Lembaga Penjamin Simpanan (LPS) menjamin simpanan sesuai ketentuannya.'),
-  ('kebanksentralan-l2','kebanksentralan','live',1,0,4,'K keempat adalah komunikasi efektif, untuk menjaga ekspektasi masyarakat.'),
-  ('kebanksentralan-l3','kebanksentralan','live',2,3,4,'OJK mengawasi bank secara individual (mikroprudensial).'),
-  ('kebanksentralan-l4','kebanksentralan','live',3,1,4,'BPS mengumumkan angka inflasi secara berkala.'),
-  ('kebanksentralan-l5','kebanksentralan','live',4,0,4,'Kebijakan makroprudensial melihat sistem keuangan secara keseluruhan.'),
-  ('siapik-t1','siapik','test',0,2,20,'Bila tercampur, laba dan kas usaha tidak dapat dibaca dengan benar.'),
-  ('siapik-t2','siapik','test',1,0,20,'Laba = 500.000 − 350.000 = Rp150.000.'),
-  ('siapik-t3','siapik','test',2,3,20,'Pendapatan diakui, sedangkan tagihannya dicatat sebagai piutang.'),
-  ('siapik-t4','siapik','test',3,1,20,'Neraca memotret aset, kewajiban, dan modal pada satu tanggal.'),
-  ('siapik-t5','siapik','test',4,2,20,'Pengambilan untuk keperluan pribadi mengurangi modal, bukan biaya usaha.'),
-  ('siapik-l1','siapik','live',0,0,20,'SIAPIK membantu usaha mikro dan kecil mencatat transaksi dan menyusun laporan.'),
-  ('siapik-l2','siapik','live',1,1,20,'Aset selalu sama dengan kewajiban ditambah modal.'),
-  ('siapik-l3','siapik','live',2,3,20,'Laba dari penjualan kredit belum menjadi kas sampai piutangnya dibayar.'),
-  ('siapik-l4','siapik','live',3,2,20,'Mencatat segera mencegah transaksi terlupa.'),
-  ('siapik-l5','siapik','live',4,1,20,'Laporan membantu penilaian, tetapi tidak menjamin persetujuan.');
+-- Kunci jawaban diisi terpisah dari private/seed-kunci.sql (tidak ikut ke GitHub).

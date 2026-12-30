@@ -10,8 +10,8 @@ import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, liv
 import { buildRows, normalize, summarize } from './report-pillars.js';
 
 export const CONFIG = {
-  supabaseUrl: '',     // contoh: https://abcd1234.supabase.co
-  supabaseAnonKey: '', // anon atau publishable key
+  supabaseUrl: 'https://vxrcxnkcgmfsgjhdlazp.supabase.co',     // contoh: https://abcd1234.supabase.co
+  supabaseAnonKey: 'sb_publishable_ebsOfG11yee9J3IUKaMe7g_r95DQ1KK', // anon atau publishable key
 };
 
 export const isDemo = !(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey);
