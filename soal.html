@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bank soal | SEKAR Arena</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html" aria-current="page">Host</a><a href="monitoring.html">Monitoring</a><a href="admin.html">Admin</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[60rem] px-5 py-8">
+  <section id="login" hidden></section>
+  <section id="view" hidden>
+    <a class="link text-sm" href="host.html">Kembali ke sesi edukasi</a>
+    <h1 class="text-3xl font-extrabold">Bank soal</h1>
+    <p class="mt-2">Perubahan berlaku untuk sesi yang dibuat setelahnya. Sesi yang sudah ada tetap memakai soal lamanya.</p>
+    <p class="mt-1 text-[color:var(--maroon-2)] font-semibold">Halaman ini menampilkan kunci jawaban. Jangan dibuka saat proyektor menyala.</p>
+    <div class="flex flex-wrap items-end gap-3 mt-6">
+      <label class="field w-full sm:w-80">Pilar<select id="pillar"></select></label>
+      <label class="field w-full sm:w-72">Dipakai untuk<select id="kind"><option value="live">Kuis live</option><option value="test">Pre-test dan post-test</option></select></label>
+    </div>
+    <p id="use" class="muted text-sm mt-2"></p>
+    <ol id="list" class="mt-4 space-y-4"></ol>
+  </section>
+</main>
+<dialog id="dialog" class="card p-6 w-full max-w-2xl" aria-labelledby="dialog-title">
+  <form id="edit" class="space-y-4">
+    <h2 id="dialog-title" class="text-xl font-bold"></h2>
+    <label class="field">Soal<textarea name="body" rows="3" minlength="5" maxlength="300" required></textarea></label>
+    <fieldset><legend class="font-semibold">Pilihan jawaban. Tandai satu yang benar.</legend><div id="choices" class="mt-2 space-y-2"></div></fieldset>
+    <label class="field">Pembahasan, tampil setelah soal ditutup<textarea name="explanation" rows="3" minlength="5" maxlength="500" required></textarea></label>
+    <div class="flex flex-wrap gap-3"><button class="btn btn-primary">Simpan soal</button><button type="button" id="cancel" class="btn btn-outline">Batal</button></div>
+  </form>
+</dialog>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { PILLARS, getPillar } from './assets/js/data-modules.js';
+  import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js';
+  import { getApi } from './assets/js/supabase-client.js';
+
+  markDemo();
+  const api = await getApi();
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  let bank = [];
+  let editing = null;
+  const USE = {
+    live: 'Juga dipakai untuk remedial bila sesi memakai post-test.',
+    test: 'Juga dipakai untuk remedial bila sesi memakai kuis live.',
+  };
+
+  $('#pillar').innerHTML = PILLARS.map((p) => `<option value="${p.id}">${p.short === p.name ? p.name : `${p.short}: ${p.name}`}</option>`).join('');
+  $('#choices').innerHTML = LETTERS.map((letter, i) => `<div class="field flex items-center gap-3"><input type="radio" name="correct" value="${i}" required class="!w-5 !min-h-0 !m-0 h-5 flex-none" aria-label="Pilihan ${letter} benar"><span class="font-bold w-4">${letter}</span><input name="option${i}" maxlength="150" autocomplete="off" required class="!mt-0" aria-label="Isi pilihan ${letter}"></div>`).join('');
+
+  function paint() {
+    const kind = $('#kind').value;
+    $('#use').textContent = `Sesi gabungan 10 soal memakai nomor 1 dan 2 dari tiap pilar, gabungan 15 soal memakai nomor 1 sampai 3. ${USE[kind]}`;
+    $('#list').innerHTML = bank.filter((q) => q.pillar === $('#pillar').value && q.kind === kind).map((q) => `<li class="card p-5">
+      <div class="flex items-start gap-4"><p class="font-bold text-lg flex-1 min-w-0 break-words">${q.position + 1}. ${esc(q.body)}</p><button type="button" class="btn btn-outline btn-small flex-none" data-edit="${q.id}" aria-label="Ubah soal ${q.position + 1}">Ubah</button></div>
+      <ul class="mt-2 space-y-1">${q.options.map((o, i) => `<li class="break-words ${i === q.correct ? 'font-bold text-[color:var(--bi-700)]' : ''}">${LETTERS[i]}. ${esc(o)}${i === q.correct ? ' (jawaban benar)' : ''}</li>`).join('')}</ul>
+      <p class="muted mt-2 break-words">${esc(q.explanation)}</p>
+      ${q.updated_at ? `<p class="muted text-sm mt-2">Diubah ${new Date(q.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} oleh ${esc(q.updated_by)}</p>` : ''}</li>`).join('');
+  }
+  for (const id of ['#pillar', '#kind']) $(id).addEventListener('change', paint);
+
+  $('#list').addEventListener('click', (e) => {
+    editing = bank.find((q) => q.id === e.target.dataset.edit);
+    if (!editing) return;
+    const f = $('#edit').elements;
+    $('#dialog-title').textContent = `${getPillar(editing.pillar).short}, soal ${editing.position + 1}`;
+    f.body.value = editing.body;
+    f.explanation.value = editing.explanation;
+    editing.options.forEach((o, i) => { f[`option${i}`].value = o; });
+    f.correct.value = String(editing.correct);
+    $('#dialog').showModal();
+  });
+  $('#cancel').addEventListener('click', () => $('#dialog').close());
+  $('#edit').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    withBusy($('#edit .btn-primary'), async () => {
+      await api.saveQuestion({ id: editing.id, body: f.body.value, options: LETTERS.map((_, i) => f[`option${i}`].value), correct: Number(f.correct.value), explanation: f.explanation.value });
+      $('#dialog').close();
+      bank = await api.listBank();
+      paint();
+      toast('Soal tersimpan. Berlaku untuk sesi baru.');
+    });
+  });
+
+  await requireStaff($('#login'), ['host', 'admin']);
+  $('#view').hidden = false;
+  await withBusy(null, async () => { bank = await api.listBank(); paint(); });
+</script>
+</body>
+</html>

@@ -79,7 +79,7 @@
 </main>
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
-  import { EVALUATIONS, PHASES, PILLARS, getTopic, isMix, testMax } from './assets/js/data-modules.js';
+  import { applyQuestions, EVALUATIONS, PHASES, PILLARS, getTopic, isMix, testMax } from './assets/js/data-modules.js';
   import { checkEmbedUrl, exportPack, mountEmbed } from './assets/js/m365-bridge.js';
   import { CSV_FORMATS, buildPillarPack, buildRows, formatGain, formatNumber, questionRows, renderPrePostChart, saveFile, toScale } from './assets/js/report-pillars.js';
   import { avatarSvg } from './assets/js/avatars.js';
@@ -120,6 +120,7 @@
       const due = force === true || isDemo || data?.session.id !== id || Date.now() - refresh.at > 20000;
       if (next !== refresh.last && due) {
         const [participants, scores, adjustments, questions] = await Promise.all([api.listParticipants(id), api.listScores(id), api.listAdjustments(id), api.getQuestionStats(id)]);
+        if (data?.session.id !== id) applyQuestions(await api.getSessionQuestions(id));
         if (id !== $('#session').value) return;
         refresh.last = next;
         refresh.at = Date.now();

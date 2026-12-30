@@ -31,7 +31,7 @@
   <section id="login" hidden></section>
 
   <section id="picker" hidden>
-    <h1 class="text-3xl font-extrabold">Sesi edukasi</h1>
+    <div class="flex flex-wrap items-center gap-3"><h1 class="text-3xl font-extrabold mr-auto">Sesi edukasi</h1><a class="btn btn-outline" href="soal.html">Bank soal</a></div>
     <div class="mt-6 grid gap-6 md:grid-cols-[1fr_1.4fr] items-start">
       <form id="create" class="card p-6 space-y-4">
         <h2 class="text-xl font-bold">Buat sesi baru</h2>
@@ -101,7 +101,7 @@
 </main>
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
-  import { EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js';
+  import { applyQuestions, EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js';
   import { canDownload } from './assets/js/drive-proxy.js';
   import { exportPack, webhookSummary } from './assets/js/m365-bridge.js';
   import { avatarSvg } from './assets/js/avatars.js';
@@ -138,11 +138,12 @@
   });
   $('#create').addEventListener('submit', (event) => {
     event.preventDefault();
-    withBusy($('#create button'), async () => { const f = event.target.elements; openRoom(await api.createSession(f.title.value, f.topic.value, f.evaluation.value, Number(f.target.value))); event.target.reset(); });
+    withBusy($('#create button'), async () => { const f = event.target.elements; await openRoom(await api.createSession(f.title.value, f.topic.value, f.evaluation.value, Number(f.target.value))); event.target.reset(); });
   });
   $('#back').addEventListener('click', showPicker);
 
-  function openRoom(s) {
+  async function openRoom(s) {
+    applyQuestions(await api.getSessionQuestions(s.id));
     session = s; participants = []; scores = []; progress = NO_PROGRESS; stageKey = '';
     history.replaceState(null, '', `#${s.id}`);
     $('#picker').hidden = true; $('#room').hidden = false; $('#sync').hidden = true;
@@ -361,7 +362,7 @@
     body.innerHTML = `<div id="clock" class="flex items-center gap-3 mb-4" ${state === 'open' ? '' : 'hidden'}><div class="timer-track flex-1"><div class="timer-fill"></div></div><strong class="num text-4xl w-14 text-right"></strong></div><h2 class="text-3xl md:text-4xl font-bold">${esc(question.text)}</h2><div id="options" class="grid gap-3 sm:grid-cols-2 mt-5"></div><p id="explain" class="mt-4 text-lg"></p>`;
     if (state === 'reveal') {
       // Jawaban terakhir bisa masuk tepat sebelum soal ditutup, jadi skor dibaca ulang.
-      const fresh = await withBusy(null, () => Promise.all([api.getKey(question.id), api.listScores(session.id, 'live')]));
+      const fresh = await withBusy(null, () => Promise.all([api.getKey(session.id, question.id), api.listScores(session.id, 'live')]));
       if (fresh) [answerKey, scores] = fresh;
       if (!answerKey || !$('#options')) return;
       const counts = [0, 0, 0, 0];

@@ -4,7 +4,7 @@
 // Hanya anon/publishable key yang boleh ditulis di sini. Kunci service_role,
 // secret key, dan URL webhook disimpan di Script Properties Apps Script.
 
-import { DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js';
+import { DEFAULT_QUESTIONS, DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js';
 import { AVATARS } from './avatars.js';
 import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js';
 import { buildRows, normalize, summarize } from './report-pillars.js';
@@ -31,6 +31,7 @@ const MESSAGES = {
   TIDAK_BERWENANG: 'Hanya admin yang bisa melakukan ini.',
   NILAI_TIDAK_DITEMUKAN: 'Peserta ini belum punya nilai post di pilar tersebut.',
   ALASAN_TIDAK_VALID: 'Isi nilai 0 sampai 100 dan alasan minimal 10 karakter.',
+  SOAL_TIDAK_VALID: 'Lengkapi soal, empat pilihan yang berbeda, jawaban benar, dan pembahasan.',
   LOGIN_GAGAL: 'Email atau kata sandi tidak cocok.',
 };
 
@@ -97,12 +98,18 @@ export function createSupabaseBackend(client) {
       return (phase ? query.eq('phase', phase) : query).order('id');
     }),
     listSummaries: (id) => unwrap(client.from('pillar_summaries').select('*').eq('session_id', id)),
-    getKey: (questionId) => unwrap(client.from('question_keys').select('correct,explanation').eq('id', questionId).single()),
+    getKey: (sessionId, questionId) => unwrap(client.from('session_questions').select('correct,explanation').eq('session_id', sessionId).eq('id', questionId).single()),
+    /** Teks soal milik satu sesi, tanpa kunci. */
+    getSessionQuestions: (id) => rpc('staff_questions', { p_session: id }),
+    listBank: () => unwrap(client.from('question_keys').select('*').order('position')),
+    saveQuestion: ({ id, body, options, correct, explanation }) =>
+      rpc('save_question', { p_id: id, p_body: body, p_options: options, p_correct: correct, p_explanation: explanation }),
     addLog: (id, mode, status, detail) => unwrap(client.from('m365_sync_logs').insert({ session_id: id, mode, status, detail: detail.slice(0, 500) })),
     listLogs: (id) => unwrap(client.from('m365_sync_logs').select('*').eq('session_id', id).order('created_at', { ascending: false }).limit(20)),
 
     // --- peserta
     join: (pin, nickname, segment, avatar = 'kucing') => rpc('join_session', { p_pin: pin, p_nickname: nickname, p_segment: segment, p_avatar: avatar }),
+    getQuestionsFor: (token) => rpc('participant_questions', { p_token: token }),
     getState: (token) => rpc('get_session_state', { p_token: token }),
     submitTest: (token, topic, phase, answers) => rpc('submit_test', { p_token: token, p_topic: topic, p_phase: phase, p_answers: answers }),
     submitLive: (token, questionId, choice) => rpc('submit_live_answer', { p_token: token, p_question_id: questionId, p_choice: choice }),
@@ -118,8 +125,13 @@ export function createDemoBackend(storage) {
     const db = JSON.parse(storage.getItem(DEMO_STORE) ?? 'null') ?? { sessions: [], participants: [], scores: [], logs: [] };
     for (const s of db.sessions) { s.evaluation ??= 'live'; s.target ??= 70; } // sesi demo dari versi lama
     db.adjustments ??= [];
+    db.bank ??= {};
     return db;
   };
+  /** Kunci dan teks soal milik sesi: bawaan ditimpa perubahan yang berlaku saat sesi dibuat. */
+  const keyOf = (s, id) => s.bank?.[id] ?? DEMO_KEYS[id];
+  const keysOf = (s) => ({ ...DEMO_KEYS, ...s.bank });
+  const textOf = (bank = {}) => DEFAULT_QUESTIONS.map((q) => ({ id: q.id, body: bank[q.id]?.body ?? q.text, options: bank[q.id]?.options ?? q.options }));
   const save = (db) => storage.setItem(DEMO_STORE, JSON.stringify(db));
   const uid = () => crypto.randomUUID();
   const fail = (code) => { throw new AppError(code); };
@@ -136,7 +148,7 @@ export function createDemoBackend(storage) {
     while (db.sessions.some((s) => s.pin === pin && s.phase !== 'selesai'));
     const session = {
       id: uid(), pin, title, phase: 'lobby', pillar: topic, evaluation, target, question_index: 0, question_state: 'idle',
-      question_started_at: null, time_limit_s: LIVE.timeLimit, materials: {}, created_at: new Date().toISOString(), ended_at: null,
+      question_started_at: null, time_limit_s: LIVE.timeLimit, materials: {}, created_at: new Date().toISOString(), ended_at: null, bank: { ...db.bank },
     };
     db.sessions.unshift(session);
     return session;
@@ -158,7 +170,7 @@ export function createDemoBackend(storage) {
     if (!allowed.length) fail('TIDAK_PERLU_REMEDIAL');
     if (scoreOf(db, me.id, allowed[0], phase)) fail('SUDAH_DIKIRIM');
     const questions = getQuestions(topic, testKind(phase, s.evaluation)).filter((q) => allowed.includes(pillarOf(q.id)));
-    const { results, review } = gradeTest(questions, DEMO_KEYS, answers, (p) => getPillar(p).weight);
+    const { results, review } = gradeTest(questions, keysOf(s), answers, (p) => getPillar(p).weight);
     for (const { pillar, raw, max } of results) {
       const own = Object.fromEntries(Object.entries(answers).filter(([id]) => pillarOf(id) === pillar));
       db.scores.push({ session_id: s.id, participant_id: me.id, pillar, phase, raw_score: raw, max_score: max, best_streak: 0, answers: own });
@@ -181,7 +193,7 @@ export function createDemoBackend(storage) {
       db.scores.push(row);
     }
     const previous = questions[index - 1]?.id;
-    const correct = DEMO_KEYS[questionId].correct === choice;
+    const correct = keyOf(s, questionId).correct === choice;
     const streak = nextStreak(previous && scoreOf(db, me.id, pillarOf(previous), 'live')?.answers[previous], correct);
     const points = livePoints({ correct, elapsedMs, limitMs, streak, double: isDouble(s.pillar, index) });
     row.answers[questionId] = { choice, correct, points, streak, ms: elapsedMs };
@@ -285,12 +297,30 @@ export function createDemoBackend(storage) {
           if (!stats.has(key)) stats.set(key, { phase: row.phase, question_id: q.id, n: 0, n_correct: 0 });
           const entry = stats.get(key);
           entry.n += 1;
-          if (row.answers[q.id] === DEMO_KEYS[q.id]?.correct && row.answers[q.id] !== undefined) entry.n_correct += 1;
+          if (row.answers[q.id] === keyOf(s, q.id)?.correct && row.answers[q.id] !== undefined) entry.n_correct += 1;
         }
       }
       return [...stats.values()];
     },
-    getKey: async (questionId) => DEMO_KEYS[questionId],
+    getKey: async (sessionId, questionId) => keyOf(findSession(load(), sessionId), questionId),
+    getSessionQuestions: async (id) => textOf(findSession(load(), id).bank),
+    getQuestionsFor: async (token) => textOf(identify(load(), token).session.bank),
+    async listBank() {
+      const { bank } = load();
+      return textOf(bank).map((q) => {
+        const [pillar, slot] = q.id.split('-');
+        return { ...q, pillar, kind: slot[0] === 't' ? 'test' : 'live', position: Number(slot[1]) - 1, ...DEMO_KEYS[q.id], ...bank[q.id] };
+      }).sort((a, b) => a.position - b.position);
+    },
+    async saveQuestion({ id, body, options, correct, explanation }) {
+      const db = load();
+      const clean = { body: body.trim(), options: options.map((o) => o.trim()), correct, explanation: explanation.trim() };
+      if (!DEFAULT_QUESTIONS.some((q) => q.id === id) || clean.body.length < 5 || clean.body.length > 300 || clean.explanation.length < 5 || clean.explanation.length > 500
+        || clean.options.length !== 4 || clean.options.some((o) => !o || o.length > 150) || new Set(clean.options.map((o) => o.toLowerCase())).size !== 4
+        || !(Number.isInteger(correct) && correct >= 0 && correct <= 3)) fail('SOAL_TIDAK_VALID');
+      db.bank[id] = { ...clean, updated_by: 'demo', updated_at: new Date().toISOString() };
+      save(db);
+    },
     async addLog(id, mode, status, detail) {
       const db = load();
       db.logs.unshift({ id: uid(), session_id: id, mode, status, detail: detail.slice(0, 500), created_at: new Date().toISOString() });
@@ -334,7 +364,7 @@ export function createDemoBackend(storage) {
         session: { title, pin, phase, pillar, evaluation, target, question_index, question_state, question_started_at, time_limit_s },
         materials: s.materials,
         me: { nickname: me.nickname, avatar: me.avatar, segment: me.segment, scores, live_choice: answer?.choice ?? null, live_result: shown ? answer ?? null : null },
-        reveal: shown ? DEMO_KEYS[question.id] : null,
+        reveal: shown ? { correct: keyOf(s, question.id).correct, explanation: keyOf(s, question.id).explanation } : null,
         leaderboard: rows.length && s.question_state !== 'reveal' ? rows.slice(0, 10).map(({ id, gained, ...r }) => ({ ...r, me: id === me.id })) : null,
         standing: mine ? { rank: mine.rank, points: mine.points, best_streak: mine.best_streak, ahead: ahead ? { nickname: ahead.nickname, gap: ahead.points - mine.points } : null } : null,
         remedial: s.phase === 'remedial' ? remedialPillars(db, me, s) : null,
@@ -372,7 +402,7 @@ export function createDemoBackend(storage) {
       const db = load();
       const s = findSession(db, id);
       const bots = db.participants.filter((p) => p.session_id === id && p.bot);
-      const guess = (questionId, skill) => (Math.random() < skill ? DEMO_KEYS[questionId].correct : Math.floor(Math.random() * 4));
+      const guess = (questionId, skill) => (Math.random() < skill ? keyOf(s, questionId).correct : Math.floor(Math.random() * 4));
       let changed = false;
       if (['pre', 'post', 'remedial'].includes(s.phase)) {
         const done = new Set(db.scores.filter((x) => inTopic(s)(x) && x.phase === s.phase).map((x) => x.participant_id));

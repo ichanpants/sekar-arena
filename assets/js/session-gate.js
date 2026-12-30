@@ -1,6 +1,6 @@
 // SEKAR Arena: gerbang PIN peserta, gerbang staf, polling status, dan utilitas DOM.
 
-import { APP } from './data-modules.js';
+import { applyQuestions, APP } from './data-modules.js';
 import { getApi, isDemo } from './supabase-client.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
@@ -86,11 +86,14 @@ export function watchState(ticket, { onState, onError, interval = isDemo ? 700 :
   let timer;
   let offset = null;
   let live = true;
+  let loaded = false;
   const now = () => Date.now() + (offset ?? 0);
   const poll = async () => {
     clearTimeout(timer);
     try {
       const api = await getApi();
+      // Teks soal diambil sekali. Bila gagal, dicoba lagi bersama permintaan berikutnya.
+      if (!loaded) { applyQuestions(await api.getQuestionsFor(ticket.token)); loaded = true; }
       const sent = Date.now();
       const state = await api.getState(ticket.token);
       const received = Date.now();

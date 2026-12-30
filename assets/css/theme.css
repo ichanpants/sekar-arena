@@ -68,7 +68,7 @@ h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
 .btn.btn-small { min-height: 2.25rem; padding: .3rem .8rem; font-size: .875rem; }
 
 .field { display: block; font-weight: 600; font-size: .925rem; color: var(--ink); }
-.field input:not([type=checkbox]), .field select { display: block; width: 100%; margin-top: .35rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid #a9b9c9; border-radius: .6rem; background: #fff; color: var(--ink); font: inherit; font-weight: 500; }
+.field input:not([type=checkbox]), .field select, .field textarea { display: block; width: 100%; margin-top: .35rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid #a9b9c9; border-radius: .6rem; background: #fff; color: var(--ink); font: inherit; font-weight: 500; }
 .field input.pin-input { font-size: 1.9rem; font-weight: 800; letter-spacing: .28em; text-align: center; font-variant-numeric: tabular-nums; }
 
 .badge { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; background: var(--bi-100); color: var(--bi-900); }

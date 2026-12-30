@@ -161,6 +161,20 @@ export const QUESTIONS = {
   },
 };
 
+/** Soal bawaan. QUESTIONS sendiri diganti isinya oleh soal milik sesi yang sedang dibuka. */
+export const DEFAULT_QUESTIONS = Object.values(QUESTIONS).flatMap((k) => [...k.test, ...k.live]).map((x) => ({ ...x }));
+export function applyQuestions(rows) {
+  const own = new Map(rows.map((r) => [r.id, r]));
+  for (const kinds of Object.values(QUESTIONS)) {
+    for (const list of Object.values(kinds)) {
+      for (const question of list) {
+        const row = own.get(question.id);
+        if (row) { question.text = row.body; question.options = row.options; }
+      }
+    }
+  }
+}
+
 export const pillarOf = (questionId) => questionId.split('-')[0];
 
 /** Soal satu topik. Urutan gabungan: soal ke-1 tiap pilar, lalu ke-2, dan seterusnya. */
