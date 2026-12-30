@@ -23,7 +23,7 @@ python -m http.server 5173
 
 Buka `http://localhost:5173`. Membuka berkas langsung (`file://`) tidak bisa karena modul JavaScript butuh server HTTP.
 
-Selama Supabase belum diatur, aplikasi berjalan dalam **mode demo**. Data tersimpan di browser itu saja, jadi ponsel lain tidak bisa ikut. Untuk mencobanya, buka `host.html` di satu tab, buat sesi, lalu masuk sebagai peserta di tab lain. Di `monitoring.html` ada tombol "Muat data contoh".
+Selama Supabase belum diatur, aplikasi berjalan dalam **mode demo**. Data tersimpan di browser itu saja, jadi ponsel lain tidak bisa ikut. Untuk mencobanya, buka `host.html` di satu tab, buat sesi, lalu masuk sebagai peserta di tab lain. Di halaman Host ada tombol untuk menambah 8, 50, atau 300 pemain simulasi yang ikut menjawab. Di `monitoring.html` ada tombol "Muat data contoh".
 
 ## Menyiapkan versi produksi
 
@@ -49,18 +49,25 @@ Kunci di `MATERIAL_MAP` harus sama dengan `key` di daftar `MATERIALS` (`data-mod
 
 ## Cara nilai dihitung
 
-| Pilar | Skala mentah pre/post |
-|---|---|
-| EKD | 0–50 |
-| PeKA | 0–25 |
-| CBP | 0–15 |
-| Kebanksentralan | 0–20 |
-| SIAPIK | 0–100 |
+Host memilih format tes saat membuat sesi. Format gabungan memakai satu tes untuk semua materi, dan nilainya tetap dicatat per pilar.
+
+| Skala mentah pre/post | Per pilar (5 soal) | Gabungan 10 soal | Gabungan 15 soal |
+|---|---|---|---|
+| EKD | 0–50 | 0–20 | 0–30 |
+| PeKA | 0–25 | 0–10 | 0–15 |
+| CBP | 0–15 | 0–6 | 0–9 |
+| Kebanksentralan | 0–20 | 0–8 | 0–12 |
+| SIAPIK | 0–100 | 0–40 | 0–60 |
+
+Gabungan 10 soal hanya memuat 2 soal per pilar, jadi nilai per orang cukup kasar (0, 50, atau 100). Pakai 15 soal bila hasil per pilar penting.
 
 - **Nilai 0–100** = nilai mentah / skala maksimal × 100.
 - **Gain** = post − pre, hanya untuk peserta yang mengerjakan keduanya.
 - **Gain ternormalisasi** = rata-rata gain / (100 − rata-rata pre).
-- **Kuis live** (0–6.000 poin): jawaban benar bernilai 500–1.000 sesuai kecepatan, ditambah bonus streak 100–400. Poin ini tidak masuk ke gain.
+- **Kuis live:** jawaban benar bernilai 500–1.000 sesuai kecepatan, ditambah bonus streak 100–400. Soal terakhir bernilai ganda. Papan skor menjumlahkan poin permainan, dan poin ini tidak masuk ke gain.
+
+## Mekanik kuis live
+Terinspirasi alur kuis di layar besar: lobi dengan karakter dan musik, hitung mundur, ubin jawaban bersimbol (kawung, daun, ombak, bintang) yang sama di layar host dan ponsel, grafik jumlah pemilih, naik-turun peringkat, soal akhir berpoin ganda, dan podium. Soal tertutup sendiri saat semua sudah menjawab atau waktu habis. Musik, efek suara, dan karakter dibuat khusus dalam kode, tanpa berkas pihak lain.
 
 ## Keamanan
 - Peserta tidak punya akses ke tabel. Mereka hanya memanggil empat fungsi, dan jawaban dinilai di server.

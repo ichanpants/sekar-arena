@@ -1,16 +1,23 @@
 // SEKAR Arena: aturan skor (fungsi murni) dan komponen tampilan soal.
 // Rumus di bagian pertama harus sama dengan supabase/schema.sql.
 
-import { LIVE } from './data-modules.js';
+import { LIVE, getQuestions, pillarOf } from './data-modules.js';
 
 export const START_DELAY_MS = 3000; // jeda "bersiap" agar semua ponsel sempat menerima soal
 export const GRACE_MS = 1500;       // toleransi jaringan setelah waktu habis
 
-/** Poin satu jawaban live: 500-1000 menurut kecepatan, plus bonus streak hingga 400. */
-export function livePoints({ correct, elapsedMs, limitMs, streak }) {
+/** Soal terakhir bernilai ganda supaya peringkat masih bisa berubah sampai akhir. */
+export const isDouble = (topic, index) => index === getQuestions(topic, 'live').length - 1;
+
+/** Poin live tertinggi yang bisa diraih untuk satu pilar pada topik ini. */
+export const liveMax = (topic, pillar) => getQuestions(topic, 'live').reduce((sum, q, i) =>
+  (pillarOf(q.id) === pillar ? sum + (1000 + 100 * Math.min(i, 4)) * (isDouble(topic, i) ? 2 : 1) : sum), 0);
+
+/** Poin satu jawaban: 500-1000 menurut kecepatan, bonus streak hingga 400, lalu pengali. */
+export function livePoints({ correct, elapsedMs, limitMs, streak, double = false }) {
   if (!correct) return 0;
   const t = Math.min(Math.max(elapsedMs, 0), limitMs) / limitMs;
-  return Math.round(1000 * (1 - t * 0.5)) + 100 * Math.min(Math.max(streak - 1, 0), 4);
+  return (Math.round(1000 * (1 - t * 0.5)) + 100 * Math.min(Math.max(streak - 1, 0), 4)) * (double ? 2 : 1);
 }
 
 /** Streak berlanjut hanya bila soal tepat sebelumnya juga dijawab benar. */
@@ -19,8 +26,8 @@ export function nextStreak(previous, correct) {
   return previous?.correct ? previous.streak + 1 : 1;
 }
 
-/** Menilai pre/post-test. `answers` = { idSoal: indeksPilihan }. */
-export function gradeTest(questions, keys, answers, weight) {
+/** Menilai pre/post-test. `answers` = { idSoal: indeksPilihan }. Hasil dipisah per pilar. */
+export function gradeTest(questions, keys, answers, weightOf) {
   const review = questions.map(({ id }) => ({
     id,
     choice: answers[id] ?? null,
@@ -28,20 +35,44 @@ export function gradeTest(questions, keys, answers, weight) {
     ok: answers[id] === keys[id].correct,
     explanation: keys[id].explanation,
   }));
-  return {
-    raw: review.filter((r) => r.ok).length * weight,
-    max: questions.length * weight,
-    review,
-  };
+  const results = [...new Set(questions.map((q) => pillarOf(q.id)))].map((pillar) => {
+    const own = review.filter((r) => pillarOf(r.id) === pillar);
+    return { pillar, raw: own.filter((r) => r.ok).length * weightOf(pillar), max: own.length * weightOf(pillar) };
+  });
+  return { results, review };
 }
 
-export function rankLive(rows) {
-  return [...rows].sort((a, b) => b.points - a.points || a.nickname.localeCompare(b.nickname));
+/**
+ * Papan skor kuis live. Poin satu peserta dijumlah dari semua barisnya (sesi gabungan
+ * punya satu baris per pilar). `move` = jumlah peringkat naik (+) atau turun (-).
+ */
+export function buildBoard(scores, people, questionId) {
+  const byPerson = new Map();
+  for (const s of scores) {
+    const row = byPerson.get(s.participant_id) ?? { id: s.participant_id, points: 0, gained: 0, best_streak: 0 };
+    row.points += s.raw_score;
+    row.gained += s.answers[questionId]?.points ?? 0;
+    row.best_streak = Math.max(row.best_streak, s.best_streak);
+    byPerson.set(s.participant_id, row);
+  }
+  const names = new Map(people.map((p) => [p.id, p]));
+  const rows = [...byPerson.values()].map((r) => ({ ...r, nickname: names.get(r.id)?.nickname ?? 'Peserta', avatar: names.get(r.id)?.avatar }));
+  const order = (points) => (a, b) => points(b) - points(a) || (a.nickname < b.nickname ? -1 : 1);
+  const before = new Map([...rows].sort(order((r) => r.points - r.gained)).map((r, i) => [r.id, i + 1]));
+  return rows.sort(order((r) => r.points)).map((r, i) => ({ ...r, rank: i + 1, move: before.get(r.id) - (i + 1) }));
 }
 
 // ---------------------------------------------------------------- tampilan
 
 const LETTERS = ['A', 'B', 'C', 'D'];
+
+// Simbol jawaban live: kawung, daun, ombak, bintang. Sama di layar besar dan di ponsel.
+const SYMBOLS = [
+  '<g transform="rotate(45 12 12)"><ellipse cx="12" cy="5.5" rx="3.2" ry="5"/><ellipse cx="12" cy="18.5" rx="3.2" ry="5"/><ellipse cx="5.5" cy="12" rx="5" ry="3.2"/><ellipse cx="18.5" cy="12" rx="5" ry="3.2"/></g>',
+  '<path d="M3 21C2 9 9 2 22 2c0 13-6 20-15 18.500L15 10 4.5 21z"/>',
+  '<path d="M2 7.5q5-5.5 10 0t10 0M2 16.500q5-5.5 10 0t10 0" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>',
+  '<path d="m12 1 3.3 7.2 7.7.9-5.7 5.3 1.5 7.700L12 18.300l-6.8 3.8 1.5-7.700L1 9.100l7.7-.9z"/>',
+];
 
 /** Acak urutan pilihan secara stabil per peserta dan soal. Indeks asli tetap dikirim. */
 export function shuffledOrder(length, seedText) {
@@ -56,20 +87,25 @@ export function shuffledOrder(length, seedText) {
   return order;
 }
 
-/** Tombol pilihan jawaban. `state`: { picked, correct } dalam indeks asli. */
-export function renderOptions(container, question, { order, picked = null, correct = null, disabled = false, onPick }) {
+/**
+ * Tombol pilihan jawaban. `picked` dan `correct` memakai indeks asli.
+ * live: ubin besar bersimbol. counts: jumlah pemilih tiap pilihan (layar host).
+ */
+export function renderOptions(container, question, { order, picked = null, correct = null, disabled = false, live = false, counts = null, onPick }) {
   const seq = order ?? question.options.map((_, i) => i);
   container.replaceChildren(...seq.map((original, position) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'option';
+    button.className = live ? 'option option-live' : 'option';
     button.disabled = disabled;
     button.setAttribute('aria-pressed', String(picked === original));
     if (correct !== null && original === correct) button.classList.add('is-correct');
     if (correct !== null && original === picked && picked !== correct) button.classList.add('is-wrong');
+    if (live && correct !== null && original !== correct) button.classList.add('is-dim');
     const letter = document.createElement('span');
     letter.className = 'option-letter';
-    letter.textContent = LETTERS[position];
+    if (live) letter.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SYMBOLS[position]}</svg>`;
+    else letter.textContent = LETTERS[position];
     const text = document.createElement('span');
     text.textContent = question.options[original];
     button.append(letter, text);
@@ -78,6 +114,14 @@ export function renderOptions(container, question, { order, picked = null, corre
       mark.className = 'option-mark';
       mark.textContent = original === correct ? 'Benar' : 'Jawaban Anda';
       button.append(mark);
+    }
+    if (counts) {
+      const count = document.createElement('strong');
+      count.className = 'option-count';
+      count.textContent = counts[original];
+      button.append(count);
+      button.style.setProperty('--share', counts[original] / Math.max(1, ...counts));
+      button.classList.add('has-count');
     }
     if (onPick) button.addEventListener('click', () => onPick(original));
     return button;
@@ -103,4 +147,138 @@ export function startTimer({ startedAt, limitS = LIVE.timeLimit, now, onTick }) 
   handle = setInterval(tick, 100);
   tick();
   return () => clearInterval(handle);
+}
+
+/** Panah naik/turun peringkat. */
+export const moveLabel = (move) => (!move ? '' : `<span class="move ${move > 0 ? 'move-up' : ''}">${move > 0 ? '▲ naik' : '▼ turun'} ${Math.abs(move)}</span>`);
+
+// ---------------------------------------------------------------- suara
+
+/** Efek suara pendek dari Web Audio, tanpa berkas. Hanya dipakai di layar host. */
+export function createSound() {
+  let context;
+  const note = (frequency, at, length, { type = 'triangle', volume = 0.12 } = {}) => {
+    const start = context.currentTime + at;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + length);
+  };
+  const tunes = {
+    join: [[660, 0, 0.12]],
+    ready: [[392, 0, 0.15], [392, 1, 0.15], [392, 2, 0.15]],
+    tick: [[880, 0, 0.06]],
+    over: [[196, 0, 0.7]],
+    reveal: [[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.35]],
+    podium: [[392, 0, 0.3], [523, 0.9, 0.3], [659, 1.8, 0.25], [784, 1.95, 0.25], [1047, 2.1, 0.9]],
+  };
+  return {
+    enabled: true,
+    play(name) {
+      if (!this.enabled) return;
+      try {
+        context ??= new AudioContext();
+        context.resume();
+        for (const [frequency, at, length] of tunes[name]) note(frequency, at, length);
+      } catch { /* peramban tanpa Web Audio tetap bisa memakai kuis */ }
+    },
+  };
+}
+
+/**
+ * Musik lobi: lagu pendek gubahan sendiri yang dimainkan langsung oleh Web Audio
+ * (marimba, bass, shaker), jadi tidak ada rekaman atau hak cipta pihak lain.
+ */
+export function createLobbyMusic() {
+  const STEP = 60 / 112 / 2; // not seperdelapan pada 112 ketukan per menit
+  // Nada MIDI per not seperdelapan, 0 = diam. Delapan birama berulang.
+  const melody = [
+    72, 0, 76, 79, 0, 76, 81, 79, 0, 76, 0, 74, 72, 0, 0, 67,
+    69, 0, 72, 74, 0, 72, 76, 74, 0, 72, 0, 69, 67, 0, 0, 0,
+    72, 0, 76, 79, 0, 81, 84, 0, 83, 81, 79, 0, 76, 0, 78, 79,
+    81, 79, 0, 76, 74, 0, 71, 74, 72, 0, 67, 0, 72, 0, 84, 0,
+  ];
+  const bass = [48, 43, 48, 43, 45, 52, 43, 50, 48, 43, 52, 48, 50, 43, 48, 43]; // satu nada per dua ketukan
+  let context;
+  let master;
+  let timer;
+  let step = 0;
+  let nextAt = 0;
+  const hertz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+  const hit = (frequency, at, length, volume, type) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(volume, at + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    oscillator.connect(gain).connect(master);
+    oscillator.start(at);
+    oscillator.stop(at + length);
+  };
+  let noise;
+  const shake = (at, volume) => {
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    source.buffer = noise;
+    filter.type = 'highpass';
+    filter.frequency.value = 6000;
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(at);
+  };
+  const schedule = () => {
+    // Tab yang lama di latar belakang melanjutkan dari sekarang, bukan mengejar nada lama.
+    if (nextAt < context.currentTime) nextAt = context.currentTime + 0.05;
+    while (nextAt < context.currentTime + 0.4) {
+      const i = step % melody.length;
+      const at = nextAt + (i % 2 ? STEP * 0.16 : 0); // sedikit ayunan agar terasa jenaka
+      if (melody[i]) {
+        hit(hertz(melody[i]), at, 0.38, 0.16, 'sine');
+        hit(hertz(melody[i]) * 4, at, 0.07, 0.035, 'sine');
+      }
+      if (i % 4 === 0) hit(hertz(bass[i / 4]), at, 0.42, 0.15, 'triangle');
+      if (i % 4 === 2) hit(hertz(bass[(i - 2) / 4] + 12), at, 0.12, 0.05, 'triangle');
+      shake(at, i % 2 ? 0.03 : 0.014);
+      step++;
+      nextAt += STEP;
+    }
+  };
+  return {
+    enabled: true,
+    start() {
+      if (timer) return;
+      try {
+        if (!context) {
+          context = new AudioContext();
+          master = context.createGain();
+          master.connect(context.destination);
+          noise = context.createBuffer(1, context.sampleRate * 0.06, context.sampleRate);
+          const data = noise.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        }
+        context.resume();
+        master.gain.cancelScheduledValues(context.currentTime);
+        master.gain.setValueAtTime(0.7, context.currentTime);
+        step = 0;
+        nextAt = context.currentTime + 0.1;
+        timer = setInterval(schedule, 120);
+      } catch { /* peramban tanpa Web Audio berjalan tanpa musik */ }
+    },
+    stop() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = undefined;
+      master.gain.setValueAtTime(master.gain.value, context.currentTime);
+      master.gain.linearRampToValueAtTime(0.0001, context.currentTime + 0.5);
+    },
+  };
 }

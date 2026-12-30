@@ -4,8 +4,9 @@
 // Hanya anon/publishable key yang boleh ditulis di sini. Kunci service_role,
 // secret key, dan URL webhook disimpan di Script Properties Apps Script.
 
-import { DEMO_KEYS, LIVE, PILLARS, getPillar, getQuestions, testMax } from './data-modules.js';
-import { GRACE_MS, START_DELAY_MS, gradeTest, livePoints, nextStreak, rankLive } from './quiz-engine.js';
+import { DEMO_KEYS, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js';
+import { AVATARS } from './avatars.js';
+import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js';
 import { buildRows, normalize, summarize } from './report-pillars.js';
 
 export const CONFIG = {
@@ -71,14 +72,14 @@ export function createSupabaseBackend(client) {
     },
     signOut: () => client.auth.signOut(),
 
-    createSession: (title) => rpc('host_create_session', { p_title: title }),
+    createSession: (title, topic = 'ekd') => rpc('host_create_session', { p_title: title, p_topic: topic }),
     listSessions: () => unwrap(client.from('sessions').select('*').order('created_at', { ascending: false }).limit(100)),
     getSession: (id) => unwrap(client.from('sessions').select('*').eq('id', id).single()),
     setPhase: (id, { phase, pillar, questionIndex = 0, questionState = 'idle' }) =>
       rpc('host_set_phase', { p_session: id, p_phase: phase, p_pillar: pillar, p_question_index: questionIndex, p_question_state: questionState }),
     setMaterial: (id, key, unlocked, ttlMinutes) =>
       rpc('host_set_material', { p_session: id, p_key: key, p_unlocked: unlocked, p_ttl_minutes: ttlMinutes }),
-    listParticipants: (id) => all(() => client.from('participants').select('id,nickname,segment,joined_at').eq('session_id', id).order('joined_at').order('id')),
+    listParticipants: (id) => all(() => client.from('participants').select('id,nickname,avatar,segment,joined_at').eq('session_id', id).order('joined_at').order('id')),
     listScores: (id) => all(() => client.from('pillar_scores').select('participant_id,pillar,phase,raw_score,max_score,best_streak,answers').eq('session_id', id).order('id')),
     listSummaries: (id) => unwrap(client.from('pillar_summaries').select('*').eq('session_id', id)),
     getKey: (questionId) => unwrap(client.from('question_keys').select('correct,explanation').eq('id', questionId).single()),
@@ -86,9 +87,9 @@ export function createSupabaseBackend(client) {
     listLogs: (id) => unwrap(client.from('m365_sync_logs').select('*').eq('session_id', id).order('created_at', { ascending: false }).limit(20)),
 
     // --- peserta
-    join: (pin, nickname, segment) => rpc('join_session', { p_pin: pin, p_nickname: nickname, p_segment: segment }),
+    join: (pin, nickname, segment, avatar = 'kucing') => rpc('join_session', { p_pin: pin, p_nickname: nickname, p_segment: segment, p_avatar: avatar }),
     getState: (token) => rpc('get_session_state', { p_token: token }),
-    submitTest: (token, pillar, phase, answers) => rpc('submit_test', { p_token: token, p_pillar: pillar, p_phase: phase, p_answers: answers }),
+    submitTest: (token, topic, phase, answers) => rpc('submit_test', { p_token: token, p_topic: topic, p_phase: phase, p_answers: answers }),
     submitLive: (token, questionId, choice) => rpc('submit_live_answer', { p_token: token, p_question_id: questionId, p_choice: choice }),
   };
 }
@@ -109,26 +110,65 @@ export function createDemoBackend(storage) {
   };
   const scoreOf = (db, participantId, pillar, phase) =>
     db.scores.find((s) => s.participant_id === participantId && s.pillar === pillar && s.phase === phase);
-  const newSession = (db, title) => {
+  const newSession = (db, title, topic = 'ekd') => {
     let pin;
     do pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
     while (db.sessions.some((s) => s.pin === pin && s.phase !== 'selesai'));
     const session = {
-      id: uid(), pin, title, phase: 'lobby', pillar: 'ekd', question_index: 0, question_state: 'idle',
+      id: uid(), pin, title, phase: 'lobby', pillar: topic, question_index: 0, question_state: 'idle',
       question_started_at: null, time_limit_s: LIVE.timeLimit, materials: {}, created_at: new Date().toISOString(), ended_at: null,
     };
     db.sessions.unshift(session);
     return session;
   };
 
+  const newParticipant = (db, s, nickname, segment, avatar) => {
+    const p = { id: uid(), session_id: s.id, token: uid(), nickname, avatar, segment, joined_at: new Date().toISOString() };
+    db.participants.push(p);
+    return p;
+  };
+  function recordTest(db, me, s, topic, phase, answers) {
+    if (!['pre', 'post'].includes(phase) || s.phase !== phase || s.pillar !== topic) fail('FASE_DITUTUP');
+    if (scoreOf(db, me.id, topicPillars(topic)[0], phase)) fail('SUDAH_DIKIRIM');
+    const { results, review } = gradeTest(getQuestions(topic, 'test'), DEMO_KEYS, answers, (p) => getPillar(p).weight);
+    for (const { pillar, raw, max } of results) {
+      const own = Object.fromEntries(Object.entries(answers).filter(([id]) => pillarOf(id) === pillar));
+      db.scores.push({ session_id: s.id, participant_id: me.id, pillar, phase, raw_score: raw, max_score: max, best_streak: 0, answers: own });
+    }
+    return { results: results.map((r) => ({ ...r, normalized: normalize(r.raw, r.max) })), review };
+  }
+  function recordLive(db, me, s, questionId, choice) {
+    const questions = getQuestions(s.pillar, 'live');
+    const index = s.question_index;
+    if (s.phase !== 'live' || s.question_state !== 'open' || questions[index]?.id !== questionId) fail('FASE_DITUTUP');
+    const elapsedMs = Date.now() - new Date(s.question_started_at).getTime();
+    const limitMs = s.time_limit_s * 1000;
+    if (elapsedMs < 0) fail('BELUM_DIMULAI');
+    if (elapsedMs > limitMs + GRACE_MS) fail('WAKTU_HABIS');
+    const pillar = pillarOf(questionId);
+    let row = scoreOf(db, me.id, pillar, 'live');
+    if (row?.answers[questionId]) fail('SUDAH_DIKIRIM');
+    if (!row) {
+      row = { session_id: s.id, participant_id: me.id, pillar, phase: 'live', raw_score: 0, max_score: liveMax(s.pillar, pillar), best_streak: 0, answers: {} };
+      db.scores.push(row);
+    }
+    const previous = questions[index - 1]?.id;
+    const correct = DEMO_KEYS[questionId].correct === choice;
+    const streak = nextStreak(previous && scoreOf(db, me.id, pillarOf(previous), 'live')?.answers[previous], correct);
+    const points = livePoints({ correct, elapsedMs, limitMs, streak, double: isDouble(s.pillar, index) });
+    row.answers[questionId] = { choice, correct, points, streak, ms: elapsedMs };
+    row.raw_score += points;
+    row.best_streak = Math.max(row.best_streak, streak);
+  }
+
   return {
     getStaff: async () => ({ email: '', role: 'demo', accessToken: '' }),
     signIn: async () => {},
     signOut: async () => {},
 
-    async createSession(title) {
+    async createSession(title, topic) {
       const db = load();
-      const session = newSession(db, title.trim());
+      const session = newSession(db, title.trim(), topic);
       save(db);
       return session;
     },
@@ -138,6 +178,7 @@ export function createDemoBackend(storage) {
       const db = load();
       const s = findSession(db, id);
       if (s.phase === 'selesai') fail('SESI_TIDAK_DITEMUKAN');
+      if (pillar !== s.pillar && (isMix(pillar) || isMix(s.pillar))) fail('INPUT_TIDAK_VALID');
       Object.assign(s, { phase, pillar, question_index: questionIndex, question_state: questionState });
       if (questionState === 'open') s.question_started_at = new Date(Date.now() + START_DELAY_MS).toISOString();
       if (phase === 'selesai') s.ended_at = new Date().toISOString();
@@ -168,84 +209,101 @@ export function createDemoBackend(storage) {
     },
     listLogs: async (id) => load().logs.filter((l) => l.session_id === id).slice(0, 20),
 
-    async join(pin, nickname, segment) {
+    async join(pin, nickname, segment, avatar = 'kucing') {
       const db = load();
       const s = db.sessions.find((x) => x.pin === pin && x.phase !== 'selesai') ?? fail('PIN_TIDAK_VALID');
       const name = nickname.trim().replace(/\s+/g, ' ');
       if (name.length < 2 || name.length > 24) fail('INPUT_TIDAK_VALID');
       if (db.participants.some((p) => p.session_id === s.id && p.nickname.toLowerCase() === name.toLowerCase())) fail('NAMA_DIPAKAI');
-      const p = { id: uid(), session_id: s.id, token: uid(), nickname: name, segment, joined_at: new Date().toISOString() };
-      db.participants.push(p);
+      const p = newParticipant(db, s, name, segment, avatar);
       save(db);
-      return { token: p.token, participant_id: p.id, nickname: name, segment, pin: s.pin, title: s.title };
+      return { token: p.token, participant_id: p.id, nickname: name, avatar, segment, pin: s.pin, title: s.title };
     },
 
     async getState(token) {
       const db = load();
       const { me, session: s } = identify(db, token);
       const live = s.phase === 'live';
-      const shown = ['reveal', 'leaderboard'].includes(s.question_state);
-      const question = getQuestions(s.pillar, 'live')[s.question_index];
-      const answer = live ? scoreOf(db, me.id, s.pillar, 'live')?.answers[question.id] : undefined;
+      const shown = live && ['reveal', 'leaderboard'].includes(s.question_state);
+      const question = live ? getQuestions(s.pillar, 'live')[s.question_index] : null;
+      const answer = question && scoreOf(db, me.id, pillarOf(question.id), 'live')?.answers[question.id];
       const scores = {};
       for (const x of db.scores) {
-        if (x.participant_id !== me.id) continue;
-        if (x.phase === 'live' && live && x.pillar === s.pillar && s.question_state === 'open') continue;
+        if (x.participant_id !== me.id || (x.phase === 'live' && live && s.question_state === 'open')) continue;
         scores[`${x.pillar}:${x.phase}`] = { raw: x.raw_score, max: x.max_score, normalized: normalize(x.raw_score, x.max_score), best_streak: x.best_streak };
       }
-      let board = null;
-      if ((live && s.question_state === 'leaderboard') || ['post', 'selesai'].includes(s.phase)) {
-        board = rankLive(db.scores.filter((x) => x.session_id === s.id && x.pillar === s.pillar && x.phase === 'live').map((x) => ({
-          nickname: db.participants.find((p) => p.id === x.participant_id).nickname,
-          points: x.raw_score, best_streak: x.best_streak, me: x.participant_id === me.id,
-        }))).map((r, i) => ({ rank: i + 1, ...r }));
+      let rows = [];
+      if (shown || ['post', 'selesai'].includes(s.phase)) {
+        const pillars = topicPillars(s.pillar);
+        rows = buildBoard(db.scores.filter((x) => x.session_id === s.id && x.phase === 'live' && pillars.includes(x.pillar)), db.participants, question?.id);
       }
+      const mine = rows.find((r) => r.id === me.id);
+      const ahead = mine && rows[mine.rank - 2];
       const { title, pin, phase, pillar, question_index, question_state, question_started_at, time_limit_s } = s;
       return {
         server_now: new Date().toISOString(),
         session: { title, pin, phase, pillar, question_index, question_state, question_started_at, time_limit_s },
         materials: s.materials,
-        me: { nickname: me.nickname, segment: me.segment, scores, live_choice: answer?.choice ?? null, live_result: shown ? answer ?? null : null },
-        reveal: live && shown ? DEMO_KEYS[question.id] : null,
-        leaderboard: board?.slice(0, 10) ?? null,
-        my_rank: board?.find((r) => r.me)?.rank ?? null,
+        me: { nickname: me.nickname, avatar: me.avatar, segment: me.segment, scores, live_choice: answer?.choice ?? null, live_result: shown ? answer ?? null : null },
+        reveal: shown ? DEMO_KEYS[question.id] : null,
+        leaderboard: rows.length && s.question_state !== 'reveal' ? rows.slice(0, 10).map(({ id, gained, ...r }) => ({ ...r, me: id === me.id })) : null,
+        standing: mine ? { rank: mine.rank, points: mine.points, best_streak: mine.best_streak, ahead: ahead ? { nickname: ahead.nickname, gap: ahead.points - mine.points } : null } : null,
       };
     },
 
-    async submitTest(token, pillar, phase, answers) {
+    async submitTest(token, topic, phase, answers) {
       const db = load();
       const { me, session: s } = identify(db, token);
-      if (!['pre', 'post'].includes(phase) || s.phase !== phase || s.pillar !== pillar) fail('FASE_DITUTUP');
-      if (scoreOf(db, me.id, pillar, phase)) fail('SUDAH_DIKIRIM');
-      const { raw, max, review } = gradeTest(getQuestions(pillar, 'test'), DEMO_KEYS, answers, getPillar(pillar).weight);
-      db.scores.push({ session_id: s.id, participant_id: me.id, pillar, phase, raw_score: raw, max_score: max, best_streak: 0, answers });
+      const { results, review } = recordTest(db, me, s, topic, phase, answers);
       save(db);
-      return { raw, max, normalized: normalize(raw, max), review: phase === 'post' ? review : null };
+      return { results, review: phase === 'post' ? review : null };
     },
 
     async submitLive(token, questionId, choice) {
       const db = load();
       const { me, session: s } = identify(db, token);
-      const questions = getQuestions(s.pillar, 'live');
-      if (s.phase !== 'live' || s.question_state !== 'open' || questions[s.question_index].id !== questionId) fail('FASE_DITUTUP');
-      const elapsedMs = Date.now() - new Date(s.question_started_at).getTime();
-      const limitMs = s.time_limit_s * 1000;
-      if (elapsedMs < 0) fail('BELUM_DIMULAI');
-      if (elapsedMs > limitMs + GRACE_MS) fail('WAKTU_HABIS');
-      let row = scoreOf(db, me.id, s.pillar, 'live');
-      if (row?.answers[questionId]) fail('SUDAH_DIKIRIM');
-      if (!row) {
-        row = { session_id: s.id, participant_id: me.id, pillar: s.pillar, phase: 'live', raw_score: 0, max_score: LIVE.maxPoints, best_streak: 0, answers: {} };
-        db.scores.push(row);
-      }
-      const correct = DEMO_KEYS[questionId].correct === choice;
-      const streak = nextStreak(row.answers[questions[s.question_index - 1]?.id], correct);
-      const points = livePoints({ correct, elapsedMs, limitMs, streak });
-      row.answers[questionId] = { choice, correct, points, streak, ms: elapsedMs };
-      row.raw_score += points;
-      row.best_streak = Math.max(row.best_streak, streak);
+      recordLive(db, me, s, questionId, choice);
       save(db);
       return { accepted: true };
+    },
+
+    // --- pemain simulasi, hanya di mode demo
+    async addBots(id, count) {
+      const db = load();
+      const s = findSession(db, id);
+      const from = db.participants.filter((p) => p.session_id === id && p.bot).length;
+      for (let i = from + 1; i <= from + count; i++) {
+        newParticipant(db, s, `Simulasi ${i}`, ['UMKM', 'Umum', 'Pelajar/Mahasiswa'][i % 3], AVATARS[i % AVATARS.length].id).bot = true;
+      }
+      save(db);
+    },
+    /** Sebagian pemain simulasi menjawab setiap kali dipanggil, seperti orang sungguhan. */
+    async playBots(id) {
+      const db = load();
+      const s = findSession(db, id);
+      const bots = db.participants.filter((p) => p.session_id === id && p.bot);
+      const guess = (questionId, skill) => (Math.random() < skill ? DEMO_KEYS[questionId].correct : Math.floor(Math.random() * 4));
+      let changed = false;
+      if (['pre', 'post'].includes(s.phase)) {
+        const first = topicPillars(s.pillar)[0];
+        const done = new Set(db.scores.filter((x) => x.session_id === id && x.pillar === first && x.phase === s.phase).map((x) => x.participant_id));
+        for (const bot of bots) {
+          if (done.has(bot.id) || Math.random() > 0.35) continue;
+          recordTest(db, bot, s, s.pillar, s.phase, Object.fromEntries(getQuestions(s.pillar, 'test').map((q) => [q.id, guess(q.id, s.phase === 'pre' ? 0.35 : 0.75)])));
+          changed = true;
+        }
+      } else if (s.phase === 'live' && s.question_state === 'open') {
+        const elapsed = Date.now() - new Date(s.question_started_at).getTime();
+        if (elapsed < 800 || elapsed > s.time_limit_s * 1000) return;
+        const { id: questionId } = getQuestions(s.pillar, 'live')[s.question_index];
+        const done = new Set(db.scores.filter((x) => x.session_id === id && x.phase === 'live' && x.answers[questionId]).map((x) => x.participant_id));
+        for (const bot of bots) {
+          if (done.has(bot.id) || Math.random() > 0.22) continue;
+          recordLive(db, bot, s, questionId, guess(questionId, 0.6));
+          changed = true;
+        }
+      }
+      if (changed) save(db);
     },
 
     /** Sesi berisi nilai rekaan untuk melihat tampilan laporan. Hanya ada di mode demo. */
@@ -255,7 +313,7 @@ export function createDemoBackend(storage) {
       Object.assign(session, { phase: 'selesai', pillar: 'siapik', ended_at: new Date().toISOString() });
       const segments = ['UMKM', 'UMKM', 'Umum', 'Pelajar/Mahasiswa'];
       for (let i = 0; i < 12; i++) {
-        const p = { id: uid(), session_id: session.id, token: uid(), nickname: `Contoh ${String(i + 1).padStart(2, '0')}`, segment: segments[i % 4], joined_at: new Date().toISOString() };
+        const p = { id: uid(), session_id: session.id, token: uid(), nickname: `Contoh ${String(i + 1).padStart(2, '0')}`, avatar: AVATARS[i].id, segment: segments[i % 4], joined_at: new Date().toISOString() };
         db.participants.push(p);
         PILLARS.forEach(({ id: pillar, weight }, j) => {
           const pre = (i * 3 + j) % 4;
@@ -263,7 +321,7 @@ export function createDemoBackend(storage) {
           const base = { session_id: session.id, participant_id: p.id, pillar, answers: {} };
           db.scores.push({ ...base, phase: 'pre', raw_score: pre * weight, max_score: testMax(pillar), best_streak: 0 });
           if (i !== 11) db.scores.push({ ...base, phase: 'post', raw_score: post * weight, max_score: testMax(pillar), best_streak: 0 });
-          db.scores.push({ ...base, phase: 'live', raw_score: 1400 + ((i * 397 + j * 211) % 3900), max_score: LIVE.maxPoints, best_streak: 1 + ((i + j) % 5) });
+          db.scores.push({ ...base, phase: 'live', raw_score: 1400 + ((i * 397 + j * 211) % 3900), max_score: liveMax(pillar, pillar), best_streak: 1 + ((i + j) % 5) });
         });
       }
       save(db);

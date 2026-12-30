@@ -137,3 +137,50 @@ button.step[aria-current] span { color: #cfe0f0; }
 
 #reports .card { padding: 1.1rem; }
 #reports .table td { padding-inline: 0; }
+
+/* Avatar */
+.avatar { flex: none; display: inline-block; vertical-align: middle; }
+.avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: .4rem; margin-top: .35rem; }
+.avatar-grid label { position: relative; display: grid; place-items: center; justify-self: center; padding: .25rem; border-radius: 99px; cursor: pointer; }
+.avatar-grid input { position: absolute; opacity: 0; }
+.avatar-grid .avatar { width: 100%; height: auto; max-width: 3rem; }
+.avatar-grid label:hover { background: var(--bi-50); }
+.avatar-grid label:has(:checked) { background: var(--bi-700); }
+.avatar-grid label:has(:focus-visible) { outline: 3px solid var(--bi-400); }
+
+/* Kuis live: ubin jawaban bersimbol, sama urutannya di layar host dan ponsel */
+button.option.option-live { --tile: #003b71; position: relative; overflow: hidden; min-height: 4.75rem; background: var(--tile); border-color: var(--tile); color: #fff; font-size: 1.05rem; box-shadow: none; opacity: 1; }
+button.option.option-live:nth-child(2) { --tile: #2a6fb0; }
+button.option.option-live:nth-child(3) { --tile: #0b6a86; }
+button.option.option-live:nth-child(4) { --tile: #4a5d8f; }
+button.option.option-live:hover:enabled { background: var(--tile); filter: brightness(1.12); }
+button.option.option-live .option-letter { background: rgb(255 255 255 / .18); width: 2.6rem; height: 2.6rem; }
+button.option.option-live .option-letter svg { width: 1.5rem; height: 1.5rem; }
+button.option.option-live[aria-pressed=true] { outline: 4px solid #ffe08a; outline-offset: 2px; overflow: visible; }
+button.option.option-live.is-dim { background: #e3eaf1; border-color: #e3eaf1; color: var(--ink-2); }
+button.option.option-live.is-dim .option-letter { background: #fff; color: var(--ink-2); }
+button.option.option-live.has-count::after { content: ''; position: absolute; left: 0; bottom: 0; height: .4rem; width: calc(var(--share) * 100%); background: currentColor; opacity: .55; animation: grow .6s ease-out; }
+.option-count { margin-left: auto; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.option-mark + .option-count { margin-left: .8rem; }
+@keyframes grow { from { width: 0; } }
+
+/* Lobi */
+.crowd { display: flex; flex-wrap: wrap; gap: .5rem; }
+.crowd li { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .8rem .25rem .3rem; border-radius: 99px; background: var(--bi-50); font-weight: 700; animation: pop .35s ease-out; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.08); } }
+
+/* Peringkat dan podium */
+.move { font-size: .85rem; font-weight: 700; white-space: nowrap; color: var(--ink-2); }
+.move-up { color: var(--bi-700); }
+.podium { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 11rem)); justify-content: center; align-items: end; gap: .75rem; min-height: 21rem; overflow: hidden; }
+.podium > div { text-align: center; }
+.podium-person { animation: rise .5s ease-out both; animation-delay: var(--at); overflow-wrap: anywhere; }
+.podium-block { height: var(--h); margin-top: .5rem; border-radius: .7rem .7rem 0 0; background: var(--bi-700); color: #fff; font-size: 2.5rem; font-weight: 800; display: grid; place-items: center; transform-origin: bottom; animation: build .5s ease-out both; animation-delay: var(--at); }
+.podium > div:nth-child(2) .podium-block { background: var(--bi-900); }
+@keyframes build { from { transform: scaleY(0); } }
+@keyframes rise { from { opacity: 0; transform: translateY(2rem); } }
+.petal { position: absolute; top: -1.5rem; left: var(--x); width: .7rem; height: 1rem; border-radius: 60% 60% 50% 50%; background: var(--c); animation: fall var(--d) linear var(--at) 2 both; pointer-events: none; }
+@keyframes fall { to { transform: translate(var(--dx), 25rem) rotate(400deg); opacity: .2; } }
+
+#stage:fullscreen { overflow: auto; padding: 3vw; border: 0; border-radius: 0; font-size: 1.25rem; background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; } .petal { display: none; } }

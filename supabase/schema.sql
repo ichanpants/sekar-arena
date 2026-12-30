@@ -22,9 +22,10 @@ create table public.sessions (
   host_id             uuid not null default auth.uid() references auth.users (id),
   phase               text not null default 'lobby'
                       check (phase in ('lobby','pre','materi','live','post','selesai')),
+  -- Topik aktif: satu pilar, atau gabungan lima pilar (10 / 15 soal).
   pillar              text not null default 'ekd'
-                      check (pillar in ('ekd','peka','cbp','kebanksentralan','siapik')),
-  question_index      int  not null default 0 check (question_index between 0 and 4),
+                      check (pillar in ('ekd','peka','cbp','kebanksentralan','siapik','mix10','mix15')),
+  question_index      int  not null default 0 check (question_index between 0 and 14),
   question_state      text not null default 'idle'
                       check (question_state in ('idle','open','reveal','leaderboard')),
   question_started_at timestamptz,
@@ -42,6 +43,7 @@ create table public.participants (
   session_id uuid not null references public.sessions (id) on delete cascade,
   token      uuid not null unique default gen_random_uuid(), -- rahasia milik peserta
   nickname   text not null check (char_length(nickname) between 2 and 24),
+  avatar     text not null default 'kucing' check (avatar ~ '^[a-z-]{3,20}$'),
   segment    text not null default 'Umum' check (segment in ('Umum','Pelajar/Mahasiswa','UMKM')),
   joined_at  timestamptz not null default now()
 );
@@ -102,6 +104,21 @@ create table public.question_keys (
   unique (pillar, kind, position)
 );
 
+-- Soal satu topik beserta urutannya. Sama dengan getQuestions() di data-modules.js:
+-- sesi gabungan memakai soal ke-1 tiap pilar, lalu ke-2, dan seterusnya.
+create function public.topic_questions(p_topic text, p_kind text)
+returns table (idx int, is_last boolean, id text, pillar text, correct int, weight int, explanation text)
+language sql stable set search_path = '' as $$
+  select (row_number() over w)::int - 1, row_number() over w = count(*) over (),
+         k.id, k.pillar, k.correct, k.weight, k.explanation
+    from public.question_keys k
+   where k.kind = p_kind
+     and case p_topic when 'mix10' then k.position < 2 when 'mix15' then k.position < 3
+                      else k.pillar = p_topic end
+  window w as (order by k.position,
+               array_position(array['ekd','peka','cbp','kebanksentralan','siapik'], k.pillar))
+$$;
+
 -- ============================================================ RLS & hak akses
 
 create function public.sekar_role() returns text
@@ -123,8 +140,8 @@ revoke all on public.sessions, public.participants, public.pillar_scores,
 grant select on public.sessions, public.pillar_scores, public.pillar_summaries,
                 public.m365_sync_logs, public.question_keys to authenticated;
 -- Kolom token sengaja tidak diberikan.
-grant select (id, session_id, nickname, segment, joined_at) on public.participants to authenticated;
-grant insert (pin, title) on public.sessions to authenticated;
+grant select (id, session_id, nickname, avatar, segment, joined_at) on public.participants to authenticated;
+grant insert (pin, title, pillar) on public.sessions to authenticated;
 grant update (phase, pillar, question_index, question_state, question_started_at, materials, ended_at)
   on public.sessions to authenticated;
 grant insert (session_id, mode, status, detail) on public.m365_sync_logs to authenticated;
@@ -160,6 +177,9 @@ create policy keys_read on public.question_keys for select to authenticated
 create function public.refresh_pillar_summary() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
+  -- Kiriman bersamaan diantrekan per pilar. Tanpa ini, rekap terakhir yang tersimpan
+  -- bisa dihitung sebelum nilai peserta lain terlihat.
+  perform pg_advisory_xact_lock(hashtextextended(new.session_id::text || new.pillar, 0));
   insert into public.pillar_summaries as s
     (session_id, pillar, n_pre, n_post, n_paired, n_live,
      avg_pre, avg_post, avg_gain, n_gain, avg_live, updated_at)
@@ -189,14 +209,14 @@ create trigger pillar_scores_summary after insert or update on public.pillar_sco
 
 -- ============================================================ RPC host (security invoker, tunduk RLS)
 
-create function public.host_create_session(p_title text) returns public.sessions
+create function public.host_create_session(p_title text, p_topic text default 'ekd') returns public.sessions
 language plpgsql set search_path = '' as $$
 declare v public.sessions;
 begin
   for i in 1..10 loop
     begin
-      insert into public.sessions (pin, title)
-      values (lpad(floor(random() * 1000000)::int::text, 6, '0'), trim(p_title))
+      insert into public.sessions (pin, title, pillar)
+      values (lpad(floor(random() * 1000000)::int::text, 6, '0'), trim(p_title), p_topic)
       returning * into v;
       return v;
     exception when unique_violation then null; -- PIN sedang dipakai, coba lagi
@@ -212,6 +232,11 @@ create function public.host_set_phase(
 language plpgsql set search_path = '' as $$
 declare v public.sessions;
 begin
+  -- Format sesi (per pilar atau gabungan) tidak boleh berubah di tengah jalan.
+  if exists (select 1 from public.sessions where id = p_session and pillar <> p_pillar
+                and (pillar like 'mix%' or p_pillar like 'mix%')) then
+    raise exception 'INPUT_TIDAK_VALID';
+  end if;
   update public.sessions set
     phase = p_phase,
     pillar = p_pillar,
@@ -249,7 +274,8 @@ end $$;
 
 -- ============================================================ RPC peserta (security definer)
 
-create function public.join_session(p_pin text, p_nickname text, p_segment text default 'Umum')
+create function public.join_session(p_pin text, p_nickname text, p_segment text default 'Umum',
+                                    p_avatar text default 'kucing')
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -260,16 +286,17 @@ begin
   select * into s from public.sessions where pin = p_pin and phase <> 'selesai';
   if not found then raise exception 'PIN_TIDAK_VALID'; end if;
   if char_length(v_name) not between 2 and 24
+     or p_avatar is null or p_avatar !~ '^[a-z-]{3,20}$'
      or p_segment is null or p_segment not in ('Umum','Pelajar/Mahasiswa','UMKM') then
     raise exception 'INPUT_TIDAK_VALID';
   end if;
   begin
-    insert into public.participants (session_id, nickname, segment)
-    values (s.id, v_name, p_segment) returning * into p;
+    insert into public.participants (session_id, nickname, segment, avatar)
+    values (s.id, v_name, p_segment, p_avatar) returning * into p;
   exception when unique_violation then raise exception 'NAMA_DIPAKAI';
   end;
   return jsonb_build_object('token', p.token, 'participant_id', p.id, 'nickname', p.nickname,
-                            'segment', p.segment, 'pin', s.pin, 'title', s.title);
+                            'avatar', p.avatar, 'segment', p.segment, 'pin', s.pin, 'title', s.title);
 end $$;
 
 create function public.get_session_state(p_token uuid) returns jsonb
@@ -277,15 +304,17 @@ language plpgsql stable security definer set search_path = '' as $$
 declare
   me public.participants;
   s public.sessions;
-  v_key public.question_keys;
+  v_key record;
+  v_shown boolean;
   v_scores jsonb;
   v_live jsonb;
   v_board jsonb;
-  v_rank int;
+  v_standing jsonb;
 begin
   select * into me from public.participants where token = p_token;
   if not found then raise exception 'TOKEN_TIDAK_VALID'; end if;
   select * into s from public.sessions where id = me.session_id;
+  v_shown := s.phase = 'live' and s.question_state in ('reveal','leaderboard');
 
   -- Skor live baru diperlihatkan setelah soal ditutup, agar tidak membocorkan jawaban.
   select coalesce(jsonb_object_agg(pillar || ':' || phase,
@@ -294,26 +323,36 @@ begin
     into v_scores
     from public.pillar_scores
    where participant_id = me.id
-     and (phase <> 'live' or pillar <> s.pillar or s.phase <> 'live' or s.question_state <> 'open');
+     and not (phase = 'live' and s.phase = 'live' and s.question_state = 'open');
 
+  select * into v_key from public.topic_questions(s.pillar, 'live')
+   where s.phase = 'live' and idx = s.question_index;
   if s.phase = 'live' then
-    select * into v_key from public.question_keys
-     where pillar = s.pillar and kind = 'live' and position = s.question_index;
     select answers -> v_key.id into v_live from public.pillar_scores
-     where participant_id = me.id and pillar = s.pillar and phase = 'live';
+     where participant_id = me.id and pillar = v_key.pillar and phase = 'live';
   end if;
 
-  if (s.phase = 'live' and s.question_state = 'leaderboard') or s.phase in ('post','selesai') then
-    with ranked as (
-      select pt.id, pt.nickname, ps.raw_score as points, ps.best_streak,
-             row_number() over (order by ps.raw_score desc, pt.nickname) as rank
-        from public.pillar_scores ps join public.participants pt on pt.id = ps.participant_id
-       where ps.session_id = s.id and ps.pillar = s.pillar and ps.phase = 'live')
-    select coalesce(jsonb_agg(jsonb_build_object('rank', rank, 'nickname', nickname,
-             'points', points, 'best_streak', best_streak, 'me', id = me.id) order by rank)
-             filter (where rank <= 10), '[]'::jsonb),
-           max(rank) filter (where id = me.id)
-      into v_board, v_rank from ranked;
+  if v_shown or s.phase in ('post','selesai') then
+    with totals as (
+      select participant_id, sum(raw_score)::int as points, max(best_streak) as best_streak,
+             sum(coalesce((answers -> v_key.id ->> 'points')::int, 0))::int as gained
+        from public.pillar_scores
+       where session_id = s.id and phase = 'live' and (s.pillar like 'mix%' or pillar = s.pillar)
+       group by participant_id),
+    ranked as (
+      select p.id, p.nickname, p.avatar, t.points, t.best_streak,
+             row_number() over (order by t.points desc, p.nickname collate "C") as rank,
+             row_number() over (order by t.points - t.gained desc, p.nickname collate "C") as before
+        from totals t join public.participants p on p.id = t.participant_id)
+    select (select jsonb_agg(jsonb_build_object('rank', rank, 'nickname', nickname, 'avatar', avatar,
+              'points', points, 'best_streak', best_streak, 'move', before - rank,
+              'me', id = me.id) order by rank)
+              from ranked where rank <= 10),
+           (select jsonb_build_object('rank', m.rank, 'points', m.points, 'best_streak', m.best_streak,
+              'ahead', case when a.id is not null
+                then jsonb_build_object('nickname', a.nickname, 'gap', a.points - m.points) end)
+              from ranked m left join ranked a on a.rank = m.rank - 1 where m.id = me.id)
+      into v_board, v_standing;
   end if;
 
   return jsonb_build_object(
@@ -322,54 +361,59 @@ begin
       'pillar', s.pillar, 'question_index', s.question_index, 'question_state', s.question_state,
       'question_started_at', s.question_started_at, 'time_limit_s', s.time_limit_s),
     'materials', s.materials,
-    'me', jsonb_build_object('nickname', me.nickname, 'segment', me.segment, 'scores', v_scores,
-      'live_choice', v_live -> 'choice',
-      'live_result', case when s.question_state in ('reveal','leaderboard') then v_live end),
-    'reveal', case when s.phase = 'live' and s.question_state in ('reveal','leaderboard')
+    'me', jsonb_build_object('nickname', me.nickname, 'avatar', me.avatar, 'segment', me.segment,
+      'scores', v_scores, 'live_choice', v_live -> 'choice',
+      'live_result', case when v_shown then v_live end),
+    'reveal', case when v_shown
       then jsonb_build_object('correct', v_key.correct, 'explanation', v_key.explanation) end,
-    'leaderboard', v_board,
-    'my_rank', v_rank);
+    'leaderboard', case when s.question_state <> 'reveal' then v_board end,
+    'standing', v_standing);
 end $$;
 
-create function public.submit_test(p_token uuid, p_pillar text, p_phase text, p_answers jsonb)
+create function public.submit_test(p_token uuid, p_topic text, p_phase text, p_answers jsonb)
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   me public.participants;
   s public.sessions;
-  v_raw int; v_max int; v_clean jsonb; v_review jsonb;
+  v_results jsonb; v_review jsonb;
 begin
   select * into me from public.participants where token = p_token;
   if not found then raise exception 'TOKEN_TIDAK_VALID'; end if;
   select * into s from public.sessions where id = me.session_id;
   if p_phase is null or p_phase not in ('pre','post')
-     or s.phase is distinct from p_phase or s.pillar is distinct from p_pillar then
+     or s.phase is distinct from p_phase or s.pillar is distinct from p_topic then
     raise exception 'FASE_DITUTUP';
   end if;
   if p_answers is null or jsonb_typeof(p_answers) <> 'object' then
     raise exception 'INPUT_TIDAK_VALID';
   end if;
 
-  select coalesce(sum(weight) filter (where a.choice = k.correct::text), 0), sum(weight),
-         jsonb_object_agg(k.id, case when a.choice ~ '^[0-3]$' then a.choice::int end),
-         jsonb_agg(jsonb_build_object('id', k.id,
-           'choice', case when a.choice ~ '^[0-3]$' then a.choice::int end,
-           'correct', k.correct, 'ok', coalesce(a.choice = k.correct::text, false),
-           'explanation', k.explanation) order by k.position)
-    into v_raw, v_max, v_clean, v_review
-    from public.question_keys k
-    cross join lateral (select p_answers ->> k.id as choice) a
-   where k.pillar = p_pillar and k.kind = 'test';
-
   begin
-    insert into public.pillar_scores (session_id, participant_id, pillar, phase, raw_score, max_score, answers)
-    values (s.id, me.id, p_pillar, p_phase, v_raw, v_max, v_clean);
+    -- Satu baris nilai per pilar, juga untuk sesi gabungan. Urutan tetap mencegah deadlock.
+    with saved as (
+      insert into public.pillar_scores (session_id, participant_id, pillar, phase, raw_score, max_score, answers)
+      select s.id, me.id, k.pillar, p_phase,
+             coalesce(sum(k.weight) filter (where p_answers ->> k.id = k.correct::text), 0),
+             sum(k.weight),
+             jsonb_object_agg(k.id, case when p_answers ->> k.id ~ '^[0-3]$' then (p_answers ->> k.id)::int end)
+        from public.topic_questions(p_topic, 'test') k
+       group by k.pillar order by k.pillar
+      returning pillar, raw_score, max_score, normalized)
+    select jsonb_agg(jsonb_build_object('pillar', pillar, 'raw', raw_score, 'max', max_score,
+                                        'normalized', normalized)) into v_results from saved;
   exception when unique_violation then raise exception 'SUDAH_DIKIRIM';
   end;
+
   -- Kunci hanya dibuka setelah post-test, karena soalnya sama dengan pre-test.
-  return jsonb_build_object('raw', v_raw, 'max', v_max,
-    'normalized', round(v_raw * 100.0 / v_max, 1),
-    'review', case when p_phase = 'post' then v_review end);
+  if p_phase = 'post' then
+    select jsonb_agg(jsonb_build_object('id', k.id,
+             'choice', case when p_answers ->> k.id ~ '^[0-3]$' then (p_answers ->> k.id)::int end,
+             'correct', k.correct, 'ok', coalesce(p_answers ->> k.id = k.correct::text, false),
+             'explanation', k.explanation) order by k.idx)
+      into v_review from public.topic_questions(p_topic, 'test') k;
+  end if;
+  return jsonb_build_object('results', v_results, 'review', v_review);
 end $$;
 
 create function public.submit_live_answer(p_token uuid, p_question_id text, p_choice int)
@@ -378,17 +422,15 @@ language plpgsql security definer set search_path = '' as $$
 declare
   me public.participants;
   s public.sessions;
-  v_key public.question_keys;
-  v_row public.pillar_scores;
+  v_key record;
   v_prev jsonb;
   v_elapsed numeric; v_limit numeric;
-  v_ok boolean; v_streak int; v_points int;
+  v_ok boolean; v_streak int; v_points int; v_max int;
 begin
   select * into me from public.participants where token = p_token for update;
   if not found then raise exception 'TOKEN_TIDAK_VALID'; end if;
   select * into s from public.sessions where id = me.session_id;
-  select * into v_key from public.question_keys
-   where pillar = s.pillar and kind = 'live' and position = s.question_index;
+  select * into v_key from public.topic_questions(s.pillar, 'live') where idx = s.question_index;
   if s.phase <> 'live' or s.question_state <> 'open' or v_key.id is distinct from p_question_id then
     raise exception 'FASE_DITUTUP';
   end if;
@@ -399,25 +441,33 @@ begin
   if v_elapsed < 0 then raise exception 'BELUM_DIMULAI'; end if;
   if v_elapsed > v_limit + 1500 then raise exception 'WAKTU_HABIS'; end if;
 
-  select * into v_row from public.pillar_scores
-   where participant_id = me.id and pillar = s.pillar and phase = 'live';
-  if v_row.answers ? v_key.id then raise exception 'SUDAH_DIKIRIM'; end if;
+  if exists (select 1 from public.pillar_scores
+              where participant_id = me.id and pillar = v_key.pillar and phase = 'live'
+                and answers ? v_key.id) then
+    raise exception 'SUDAH_DIKIRIM';
+  end if;
 
-  select v_row.answers -> id into v_prev from public.question_keys
-   where pillar = s.pillar and kind = 'live' and position = s.question_index - 1;
+  -- Streak berlanjut lintas pilar pada sesi gabungan.
+  select ps.answers -> k.id into v_prev
+    from public.topic_questions(s.pillar, 'live') k
+    join public.pillar_scores ps on ps.participant_id = me.id and ps.pillar = k.pillar and ps.phase = 'live'
+   where k.idx = s.question_index - 1;
 
   v_ok := p_choice = v_key.correct;
   v_streak := case when not v_ok then 0
                    when coalesce((v_prev ->> 'correct')::boolean, false)
                    then (v_prev ->> 'streak')::int + 1 else 1 end;
+  -- Soal terakhir bernilai ganda.
   v_points := case when v_ok
-    then round(1000 * (1 - least(v_elapsed, v_limit) / v_limit * 0.5))::int
-         + 100 * least(v_streak - 1, 4)
+    then (round(1000 * (1 - least(v_elapsed, v_limit) / v_limit * 0.5))::int
+          + 100 * least(v_streak - 1, 4)) * case when v_key.is_last then 2 else 1 end
     else 0 end;
+  select sum((1000 + 100 * least(k.idx, 4)) * case when k.is_last then 2 else 1 end) into v_max
+    from public.topic_questions(s.pillar, 'live') k where k.pillar = v_key.pillar;
 
   insert into public.pillar_scores as t
     (session_id, participant_id, pillar, phase, raw_score, max_score, best_streak, answers)
-  values (s.id, me.id, s.pillar, 'live', v_points, 6000, v_streak,
+  values (s.id, me.id, v_key.pillar, 'live', v_points, v_max, v_streak,
           jsonb_build_object(v_key.id, jsonb_build_object('choice', p_choice, 'correct', v_ok,
             'points', v_points, 'streak', v_streak, 'ms', round(v_elapsed))))
   on conflict (participant_id, pillar, phase) do update set
@@ -452,22 +502,22 @@ end $$;
 -- Supabase memberi EXECUTE ke anon secara default, jadi dicabut dulu lalu diberikan seperlunya.
 
 revoke execute on function
-  public.sekar_role(), public.refresh_pillar_summary(),
-  public.host_create_session(text),
+  public.sekar_role(), public.refresh_pillar_summary(), public.topic_questions(text, text),
+  public.host_create_session(text, text),
   public.host_set_phase(uuid, text, text, int, text),
   public.host_set_material(uuid, text, boolean, int),
-  public.join_session(text, text, text), public.get_session_state(uuid),
+  public.join_session(text, text, text, text), public.get_session_state(uuid),
   public.submit_test(uuid, text, text, jsonb), public.submit_live_answer(uuid, text, int),
   public.proxy_check_material(text, uuid, text)
   from public, anon, authenticated;
 
 grant execute on function
-  public.sekar_role(), public.host_create_session(text),
+  public.sekar_role(), public.host_create_session(text, text),
   public.host_set_phase(uuid, text, text, int, text),
   public.host_set_material(uuid, text, boolean, int)
   to authenticated;
 grant execute on function
-  public.join_session(text, text, text), public.get_session_state(uuid),
+  public.join_session(text, text, text, text), public.get_session_state(uuid),
   public.submit_test(uuid, text, text, jsonb), public.submit_live_answer(uuid, text, int)
   to anon, authenticated;
 grant execute on function public.proxy_check_material(text, uuid, text) to service_role;

@@ -10,7 +10,7 @@ export const APP = {
   unit: 'KPwBI Jember',
 };
 
-export const LIVE = { timeLimit: 20, maxPoints: 6000 };
+export const LIVE = { timeLimit: 20 };
 
 // weight = nilai mentah per soal pre/post. Skala tiap pilar sengaja berbeda dan
 // selalu dinormalisasi ke 0-100 sebelum dibandingkan.
@@ -64,8 +64,16 @@ export const PILLARS = [
 
 export const PILLAR_IDS = PILLARS.map((p) => p.id);
 export const getPillar = (id) => PILLARS.find((p) => p.id === id);
-export const TEST_COUNT = 5;
-export const testMax = (id) => getPillar(id).weight * TEST_COUNT;
+
+// Topik sesi: satu pilar (5 soal), atau gabungan semua pilar dalam satu tes.
+// Nilai sesi gabungan tetap dicatat dan dilaporkan per pilar.
+export const MIXES = [
+  { id: 'mix10', short: 'Gabungan', name: 'Gabungan lima pilar (10 soal)', perPillar: 2 },
+  { id: 'mix15', short: 'Gabungan', name: 'Gabungan lima pilar (15 soal)', perPillar: 3 },
+];
+export const isMix = (topic) => MIXES.some((m) => m.id === topic);
+export const getTopic = (topic) => MIXES.find((m) => m.id === topic) ?? getPillar(topic);
+export const topicPillars = (topic) => (isMix(topic) ? PILLAR_IDS : [topic]);
 
 const q = (id, text, options) => ({ id, text, options });
 
@@ -153,7 +161,16 @@ export const QUESTIONS = {
   },
 };
 
-export const getQuestions = (pillar, kind) => QUESTIONS[pillar]?.[kind] ?? [];
+export const pillarOf = (questionId) => questionId.split('-')[0];
+
+/** Soal satu topik. Urutan gabungan: soal ke-1 tiap pilar, lalu ke-2, dan seterusnya. */
+export function getQuestions(topic, kind) {
+  const mix = MIXES.find((m) => m.id === topic);
+  if (!mix) return QUESTIONS[topic]?.[kind] ?? [];
+  return Array.from({ length: mix.perPillar }, (_, i) => PILLAR_IDS.map((p) => QUESTIONS[p][kind][i])).flat();
+}
+export const testMax = (pillar, topic = pillar) =>
+  getPillar(pillar).weight * getQuestions(topic, 'test').filter((x) => pillarOf(x.id) === pillar).length;
 
 const k = (correct, explanation) => ({ correct, explanation });
 

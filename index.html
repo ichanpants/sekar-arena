@@ -50,6 +50,7 @@
         <h2 class="text-xl font-bold">Masuk dengan PIN sesi</h2>
         <label class="field">PIN 6 angka<input class="pin-input" name="pin" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required title="Masukkan 6 angka"></label>
         <label class="field">Nama tampilan<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
+        <fieldset><legend class="field">Pilih karakter</legend><div id="avatars" class="avatar-grid"></div></fieldset>
         <label class="field">Saya mengikuti sebagai<select name="segment"></select></label>
         <button class="btn btn-primary w-full">Masuk arena</button>
         <p class="muted text-sm">Nama tampilan terlihat di papan skor. Tidak perlu akun atau email.</p>
@@ -72,16 +73,19 @@
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
   import { PILLARS, SEGMENTS } from './assets/js/data-modules.js';
+  import { AVATARS, avatarSvg, randomAvatar } from './assets/js/avatars.js';
   import { $, esc, getTicket, joinWithPin, markDemo, withBusy } from './assets/js/session-gate.js';
   markDemo();
   const form = $('#join');
   form.segment.innerHTML = SEGMENTS.map((s) => `<option>${s}</option>`).join('');
+  const first = randomAvatar();
+  $('#avatars').innerHTML = AVATARS.map((a) => `<label title="${a.name}"><input type="radio" name="avatar" value="${a.id}" aria-label="${a.name}" ${a.id === first ? 'checked' : ''}>${avatarSvg(a.id, 48)}</label>`).join('');
   form.pin.value = (new URLSearchParams(location.search).get('pin') ?? '').replace(/\D/g, '').slice(0, 6);
   form.pin.addEventListener('input', () => { form.pin.value = form.pin.value.replace(/\D/g, ''); });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     withBusy($('button', form), async () => {
-      await joinWithPin(form.pin.value, form.nickname.value, form.segment.value);
+      await joinWithPin(form.pin.value, form.nickname.value, form.segment.value, form.avatar.value);
       location.href = 'arena.html';
     });
   });

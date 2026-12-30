@@ -1,7 +1,7 @@
 // SEKAR Arena: rekap per pilar, CSV, manifest, dan grafik.
 // Tiap pilar selalu dihitung dan diekspor terpisah. Tidak ada skor gabungan.
 
-import { APP, LIVE, PILLARS, getPillar, testMax } from './data-modules.js';
+import { APP, PILLARS, getPillar } from './data-modules.js';
 
 const round = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null : Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d);
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
@@ -26,6 +26,8 @@ export function buildRows(pillarId, participants, scores) {
     return {
       nickname: p.nickname,
       segment: p.segment,
+      testMax: (pre ?? post)?.max_score ?? null,
+      liveMax: live?.max_score ?? null,
       preRaw: pre?.raw_score ?? null,
       pre: preN,
       postRaw: post?.raw_score ?? null,
@@ -37,6 +39,12 @@ export function buildRows(pillarId, participants, scores) {
     };
   });
 }
+
+/** Skala nilai mentah yang dipakai sesi ini (sesi gabungan memakai lebih sedikit soal per pilar). */
+export const scaleOf = (rows) => ({
+  test: rows.find((r) => r.testMax)?.testMax ?? null,
+  live: rows.find((r) => r.liveMax)?.liveMax ?? null,
+});
 
 /** Rekap satu pilar. Rumusnya sama dengan trigger refresh_pillar_summary di schema.sql. */
 export function summarize(pillarId, rows) {
@@ -94,7 +102,7 @@ export function buildPillarCsv(pillarId, session, rows, summary, format = CSV_FO
     [`${APP.name} — ${APP.tagline}`],
     ['Laporan pilar', `${pillar.short} (${pillar.name})`],
     ['Sesi', session.title, 'PIN', `PIN ${session.pin}`],
-    ['Skala mentah pre/post', testMax(pillarId), 'Skala poin live', LIVE.maxPoints],
+    ['Skala mentah pre/post', scaleOf(rows).test, 'Skala poin live', scaleOf(rows).live],
     ['Rata-rata pre', summary.avg_pre, 'Rata-rata post', summary.avg_post, 'Rata-rata gain', summary.avg_gain, 'Peserta berpasangan', summary.n_paired],
     [],
   ];
@@ -125,7 +133,7 @@ export async function buildPillarPack(pillarId, { session, participants, scores 
     generated_at: new Date().toISOString(),
     session: { id: session.id, title: session.title, created_at: session.created_at },
     pillar: { id: pillarId, name: getPillar(pillarId).name },
-    scale: { test_raw_max: testMax(pillarId), live_points_max: LIVE.maxPoints, normalized: '0-100' },
+    scale: { test_raw_max: scaleOf(rows).test, live_points_max: scaleOf(rows).live, normalized: '0-100' },
     summary,
     file: {
       name: `${base}.csv`,

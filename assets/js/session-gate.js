@@ -71,8 +71,8 @@ function setTicket(ticket) {
 
 export const leaveSession = () => setTicket(null);
 
-export async function joinWithPin(pin, nickname, segment) {
-  const ticket = await (await getApi()).join(pin, nickname, segment);
+export async function joinWithPin(pin, nickname, segment, avatar) {
+  const ticket = await (await getApi()).join(pin, nickname, segment, avatar);
   setTicket(ticket);
   return ticket;
 }
@@ -101,7 +101,8 @@ export function watchState(ticket, { onState, onError, interval = isDemo ? 700 :
       if (error.code === 'TOKEN_TIDAK_VALID') stopped = true;
       onError?.(error);
     }
-    if (!stopped) timer = setTimeout(poll, document.hidden ? interval * 4 : interval);
+    // Jeda sedikit diacak agar ratusan ponsel tidak meminta data di detik yang sama.
+    if (!stopped) timer = setTimeout(poll, (document.hidden ? 4 : 1) * interval * (0.85 + Math.random() * 0.3));
   };
   const onVisible = () => { if (!document.hidden && !stopped) poll(); };
   document.addEventListener('visibilitychange', onVisible);

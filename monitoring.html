@@ -70,9 +70,10 @@
 </main>
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
-  import { PHASES, PILLARS, testMax } from './assets/js/data-modules.js';
+  import { PHASES, PILLARS, getTopic, isMix, testMax } from './assets/js/data-modules.js';
   import { checkEmbedUrl, exportPack, mountEmbed } from './assets/js/m365-bridge.js';
   import { CSV_FORMATS, buildPillarPack, buildRows, formatGain, formatNumber, renderPrePostChart, saveFile } from './assets/js/report-pillars.js';
+  import { avatarSvg } from './assets/js/avatars.js';
   import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js';
   import { getApi, isDemo } from './assets/js/supabase-client.js';
 
@@ -118,19 +119,20 @@
 
   function paint() {
     const { session, participants } = data;
-    const meta = `${session.title}, ${new Date(session.created_at).toLocaleDateString('id-ID', { dateStyle: 'long' })}. ${participants.length} peserta. Tahap: ${PHASES.find((p) => p.id === session.phase).label}.`;
+    const meta = `${session.title}, ${new Date(session.created_at).toLocaleDateString('id-ID', { dateStyle: 'long' })}. ${participants.length} peserta. Topik: ${getTopic(session.pillar).name}. Tahap: ${PHASES.find((p) => p.id === session.phase).label}.`;
     $('#meta').textContent = meta;
     $('#print-meta').textContent = meta;
     renderPrePostChart($('#chart'), summaries);
     $('#summary').innerHTML = PILLARS.map((p) => {
       const s = summaries.find((x) => x.pillar === p.id) ?? {};
-      return `<tr><td><strong>${p.short}</strong></td><td class="r">0–${testMax(p.id)}</td><td class="r">${formatNumber(s.avg_pre)}</td><td class="r">${formatNumber(s.avg_post)}</td><td class="r font-bold">${formatGain(s.avg_gain)}</td><td class="r">${formatNumber(s.n_gain, 2)}</td><td class="r">${formatNumber(s.avg_live)}</td><td class="r">${s.n_pre ?? 0} / ${s.n_post ?? 0} / ${s.n_paired ?? 0}</td><td class="r no-print"><button type="button" class="btn btn-outline btn-small whitespace-nowrap" data-export="${p.id}" aria-label="Unduh CSV dan manifest ${p.short}">Unduh</button></td></tr>`;
+      return `<tr><td><strong>${p.short}</strong></td><td class="r">0–${testMax(p.id, isMix(session.pillar) ? session.pillar : p.id)}</td><td class="r">${formatNumber(s.avg_pre)}</td><td class="r">${formatNumber(s.avg_post)}</td><td class="r font-bold">${formatGain(s.avg_gain)}</td><td class="r">${formatNumber(s.n_gain, 2)}</td><td class="r">${formatNumber(s.avg_live)}</td><td class="r">${s.n_pre ?? 0} / ${s.n_post ?? 0} / ${s.n_paired ?? 0}</td><td class="r no-print"><button type="button" class="btn btn-outline btn-small whitespace-nowrap" data-export="${p.id}" aria-label="Unduh CSV dan manifest ${p.short}">Unduh</button></td></tr>`;
     }).join('');
     paintRows();
   }
   function paintRows() {
+    const faces = new Map(data.participants.map((p) => [p.nickname, p.avatar]));
     const rows = buildRows($('#pillar').value, data.participants, data.scores);
-    $('#rows').innerHTML = rows.length ? rows.map((r) => `<tr><td>${esc(r.nickname)}</td><td>${esc(r.segment)}</td><td class="r">${formatNumber(r.pre)}</td><td class="r">${formatNumber(r.post)}</td><td class="r font-bold">${formatGain(r.gain)}</td><td class="r">${formatNumber(r.livePoints, 0)}</td><td class="r">${r.bestStreak ?? '–'}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">Belum ada nilai untuk pilar ini.</td></tr>';
+    $('#rows').innerHTML = rows.length ? rows.map((r) => `<tr><td>${avatarSvg(faces.get(r.nickname), 28)} ${esc(r.nickname)}</td><td>${esc(r.segment)}</td><td class="r">${formatNumber(r.pre)}</td><td class="r">${formatNumber(r.post)}</td><td class="r font-bold">${formatGain(r.gain)}</td><td class="r">${formatNumber(r.livePoints, 0)}</td><td class="r">${r.bestStreak ?? '–'}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">Belum ada nilai untuk pilar ini.</td></tr>';
   }
 
   $('#session').addEventListener('change', refresh);
