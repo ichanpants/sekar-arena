@@ -92,6 +92,14 @@
             <button id="send" type="button" class="btn btn-primary">Kirim rekap ke Power Automate</button>
             <button id="pack" type="button" class="btn btn-outline">Unduh paket ekspor (ZIP)</button>
           </div>
+          <a id="excel" class="btn btn-outline w-full mt-2" target="_blank" rel="noopener noreferrer" hidden>Buka laporan Excel</a>
+          <details id="excel-edit" class="mt-2"><summary class="link text-sm cursor-pointer">Atur tautan Excel</summary>
+            <form id="excel-form" class="mt-2 grid gap-2">
+              <label class="field">Tautan berkas Excel di OneDrive atau SharePoint<input name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://...sharepoint.com/..."></label>
+              <button class="btn btn-outline">Simpan tautan</button>
+              <p class="muted text-sm">Tersimpan di browser ini saja. Kosongkan lalu simpan untuk menghapus.</p>
+            </form>
+          </details>
           <div id="sync" class="mt-4" hidden><p class="font-semibold"></p><pre class="payload mt-2"></pre></div>
           <h3 class="font-bold mt-5">Riwayat</h3><ul id="logs" class="text-sm mt-1"></ul>
         </section>
@@ -107,7 +115,7 @@
 <script type="module">
   import { applyQuestions, EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js';
   import { canDownload } from './assets/js/drive-proxy.js';
-  import { exportPack, webhookSummary } from './assets/js/m365-bridge.js';
+  import { checkExcelUrl, exportPack, webhookSummary } from './assets/js/m365-bridge.js';
   import { avatarSvg } from './assets/js/avatars.js';
   import { GRACE_MS, buildBoard, createMusic, createSound, isDouble, moveLabel, podiumHtml, renderOptions, startTimer } from './assets/js/quiz-engine.js';
   import { formatNumber, saveFile } from './assets/js/report-pillars.js';
@@ -431,6 +439,29 @@
     if (result.status !== 'ok') await api.addLog(session.id, 'webhook_summary', result.status, result.reason);
     await paintLogs();
   };
+  // Tautan memuat nama akun kantor, jadi disimpan di browser dan tidak ditulis di kode.
+  const EXCEL_STORE = 'sekar-arena-excel';
+  function paintExcel() {
+    const { url } = checkExcelUrl(localStorage.getItem(EXCEL_STORE) ?? '');
+    $('#excel').hidden = !url;
+    if (url) $('#excel').href = url; else $('#excel').removeAttribute('href');
+    $('#excel-edit').open = !url;
+  }
+  $('#excel-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = event.target.url;
+    if (!input.value.trim()) localStorage.removeItem(EXCEL_STORE);
+    else {
+      const { url, error } = checkExcelUrl(input.value);
+      if (error) return toast(error, 'warn');
+      localStorage.setItem(EXCEL_STORE, url);
+    }
+    input.value = '';
+    paintExcel();
+    toast('Tautan Excel diperbarui.');
+  });
+  paintExcel();
+
   $('#dry').addEventListener('click', (e) => withBusy(e.target, sync(true)));
   $('#send').addEventListener('click', (e) => withBusy(e.target, sync(false)));
   $('#pack').addEventListener('click', (e) => withBusy(e.target, async () => {

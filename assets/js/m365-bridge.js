@@ -137,6 +137,16 @@ export function checkEmbedUrl(value) {
   return { url: url.href };
 }
 
+/** Tautan Excel untuk dibuka di tab baru: hanya SharePoint/OneDrive kantor, tanpa alamat email. */
+export function checkExcelUrl(value) {
+  const { url, error } = checkEmbedUrl(value);
+  if (error) return { error };
+  const link = new URL(url);
+  if (!link.hostname.endsWith('.sharepoint.com')) return { error: 'Tempel tautan berkas dari OneDrive atau SharePoint.' };
+  link.searchParams.delete('email');
+  return { url: link.href };
+}
+
 export function mountEmbed(container, url, title) {
   const frame = Object.assign(document.createElement('iframe'), { src: url, title, loading: 'lazy', className: 'embed-frame', allowFullscreen: true });
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');

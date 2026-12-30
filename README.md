@@ -46,6 +46,7 @@ Kunci di `MATERIAL_MAP` harus sama dengan `key` di daftar `MATERIALS` (`data-mod
 
 ### 3. Microsoft 365 (opsional)
 - **Webhook rekap:** buat alur Power Automate dengan trigger HTTP, lalu simpan URL-nya di Script Property `POWER_AUTOMATE_URL`. Alur menerima `{ "rows": [...] }`, satu baris per pilar, dan menambahkannya ke tabel Excel. Mengirim dua kali menambah baris dua kali. Selama kosong, tombol kirim di halaman Host menjalankan simulasi.
+- **Tautan Excel di Host:** tempel sekali di kartu Sinkronisasi Microsoft 365. Tersimpan di browser itu saja, jadi tiap laptop perlu mengisinya sendiri.
 - **Laporan tersemat:** tempel tautan embed SharePoint Excel atau Power BI di halaman Monitoring. Tautan "Publish to web" ditolak karena terbuka untuk umum.
 - **Paket ekspor:** ZIP berisi satu folder per pilar (CSV + manifest) dan `manifest.json`. Manifest mencatat pemisah kolom, tanda desimal, baris judul tabel (`header_line`), dan SHA-256.
 
