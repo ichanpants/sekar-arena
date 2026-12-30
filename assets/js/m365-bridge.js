@@ -6,10 +6,10 @@
 // Tidak ada secret atau token M365 di berkas ini. URL webhook Power Automate
 // (mengandung tanda tangan) disimpan di Script Properties Apps Script.
 
-import { APP, PILLARS } from './data-modules.js';
-import { isDemo } from './supabase-client.js';
-import { PROXY_URL, callProxy } from './drive-proxy.js';
-import { buildPillarPack, toScale } from './report-pillars.js';
+import { APP, PILLARS } from './data-modules.js?v=3b88e8a7';
+import { isDemo } from './supabase-client.js?v=3b88e8a7';
+import { PROXY_URL, callProxy } from './drive-proxy.js?v=3b88e8a7';
+import { buildPillarPack, toScale } from './report-pillars.js?v=3b88e8a7';
 
 // ---------------------------------------------------------------- export_pack
 

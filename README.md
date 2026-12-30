@@ -88,4 +88,6 @@ Terinspirasi alur kuis di layar besar: lobi dengan karakter dan musik, hitung mu
 ## Deploy
 Situs ini statis tanpa proses build. Alamat resminya `https://sekar-arena.web.id`, dilayani GitHub Pages dari branch `main`. Folder yang sama bisa diunggah ke Vercel (Framework Preset: *Other*).
 
+Sebelum commit yang mengubah `assets/js` atau `assets/css`, jalankan `python tools/versi.py`. Skrip ini memasang nomor versi pada setiap rujukan berkas, supaya browser tidak mencampur halaman baru dengan skrip lama.
+
 DNS untuk GitHub Pages: empat record A pada `@` ke `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`, dan CNAME `www` ke `ichanpants.github.io`.

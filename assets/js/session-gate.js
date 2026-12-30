@@ -1,7 +1,7 @@
 // SEKAR Arena: gerbang PIN peserta, gerbang staf, polling status, dan utilitas DOM.
 
-import { applyQuestions, APP } from './data-modules.js';
-import { getApi, isDemo } from './supabase-client.js';
+import { applyQuestions, APP } from './data-modules.js?v=3b88e8a7';
+import { getApi, isDemo } from './supabase-client.js?v=3b88e8a7';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 
