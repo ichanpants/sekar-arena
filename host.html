@@ -95,7 +95,7 @@
           <a id="excel" class="btn btn-outline w-full mt-2" target="_blank" rel="noopener noreferrer" hidden>Buka laporan Excel</a>
           <details id="excel-edit" class="mt-2"><summary class="link text-sm cursor-pointer">Atur tautan Excel</summary>
             <form id="excel-form" class="mt-2 grid gap-2">
-              <label class="field">Tautan berkas Excel di OneDrive atau SharePoint<input name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://...sharepoint.com/..."></label>
+              <label class="field">Tautan berkas Excel di OneDrive atau SharePoint<input id="excel-url" type="text" inputmode="url" autocomplete="off" placeholder="https://...sharepoint.com/..."></label>
               <button class="btn btn-outline">Simpan tautan</button>
               <p class="muted text-sm">Tersimpan di browser ini saja. Kosongkan lalu simpan untuk menghapus.</p>
             </form>
@@ -449,7 +449,7 @@
   }
   $('#excel-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    const input = event.target.url;
+    const input = $('#excel-url');
     if (!input.value.trim()) localStorage.removeItem(EXCEL_STORE);
     else {
       const { url, error } = checkExcelUrl(input.value);
