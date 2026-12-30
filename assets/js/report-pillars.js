@@ -8,7 +8,9 @@ const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.len
 
 export const normalize = (raw, max) => round((raw * 100) / max);
 /** Konversi linear 0-100 ke skala 1-5: 0 menjadi 1, 50 menjadi 3, 100 menjadi 5. */
-export const toScale = (n) => (n === null || n === undefined ? null : round(1 + Number(n) / 25, 2));
+export const toScale = (n) => (n === null || n === undefined ? null : round(1 + Number(n) / 25));
+/** Skala selalu ditulis dengan satu angka di belakang koma, misalnya 4,0. */
+export const formatScale = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 export const formatNumber = (n, digits = 1) =>
   n === null || n === undefined ? '–' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: digits });
 export const formatGain = (n) => (n === null || n === undefined ? '–' : (n > 0 ? '+' : n < 0 ? '−' : '') + formatNumber(Math.abs(n)));
@@ -253,7 +255,7 @@ export function renderPrePostChart(container, summaries) {
     const hit = el('rect', { x: left + band * i, y: top, width: band, height: plotH, fill: 'transparent' });
     hit.addEventListener('pointerenter', () => {
       const title = Object.assign(document.createElement('strong'), { textContent: p.name });
-      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Dilaporkan ${formatNumber(s?.avg_reported)} (skala ${formatNumber(toScale(s?.avg_reported), 2)})`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
+      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Dilaporkan ${formatNumber(s?.avg_reported)} (skala ${formatScale(toScale(s?.avg_reported))})`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
         .map((textContent) => Object.assign(document.createElement('div'), { textContent }));
       tip.replaceChildren(title, ...lines);
       tip.hidden = false;

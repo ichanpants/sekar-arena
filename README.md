@@ -64,6 +64,7 @@ Host memilih format tes saat membuat sesi. Format gabungan memakai satu tes untu
 Gabungan 10 soal hanya memuat 2 soal per pilar, jadi nilai per orang cukup kasar (0, 50, atau 100). Pakai 15 soal bila hasil per pilar penting.
 
 - **Nilai 0–100** = nilai mentah / skala maksimal × 100.
+- **Skala 1–5** = 1 + nilai / 25, dibulatkan ke satu angka di belakang koma (misalnya 4,1).
 - **Nilai post** berasal dari satu sumber yang dipilih saat sesi dibuat: kuis live atau post-test. Kuis live menggantikan post-test. Nilainya dihitung dari jumlah jawaban benar, bukan dari poin kecepatan, dan soal yang tidak dijawab bernilai nol.
 - **Pre-test** opsional. Tanpa pre-test, gain tidak dihitung.
 - **Remedial** opsional, sekali per peserta, hanya untuk pilar yang nilainya di bawah target sesi. Soalnya dari bank soal yang belum dibahas di sesi itu.
