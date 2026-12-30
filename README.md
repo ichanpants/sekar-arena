@@ -13,7 +13,8 @@ Aplikasi web untuk edukasi publik dan UMKM KPwBI Jember. Peserta masuk dengan PI
 | `belajar.html` | Peserta | Ringkasan pilar dan unduhan modul |
 | `siapik.html` | UMKM | Panduan dan latihan pencatatan keuangan |
 | `host.html` | Host | Fase, pilar, buka/tutup materi, TTL, sinkronisasi |
-| `monitoring.html` | Monitoring | Rekap, grafik, ekspor, laporan Microsoft 365 |
+| `monitoring.html` | Monitoring | Rekap, skala 1–5 per soal, grafik, ekspor, laporan Microsoft 365 |
+| `admin.html` | Admin | Semua sesi, penyesuaian nilai yang tercatat, hapus sesi |
 
 ## Mencoba di komputer sendiri
 
@@ -28,9 +29,9 @@ Bila `CONFIG` di `supabase-client.js` dikosongkan dan `DEMO_KEYS` diisi dari `pr
 ## Menyiapkan versi produksi
 
 ### 1. Supabase
-1. Buat proyek baru, buka SQL Editor, lalu jalankan seluruh isi `supabase/schema.sql`.
+1. Buat proyek baru, buka SQL Editor, lalu jalankan seluruh isi `supabase/schema.sql`, dilanjutkan `supabase/admin.sql`.
 2. Buat akun staf di Authentication > Users dan matikan pendaftaran mandiri.
-3. Beri peran `host` atau `monitoring` (contoh perintahnya ada di awal `schema.sql`). Staf perlu keluar lalu masuk lagi setelah peran diubah.
+3. Beri peran `host`, `monitoring`, atau `admin` (contoh perintahnya ada di awal `schema.sql`). Staf perlu keluar lalu masuk lagi setelah peran diubah.
 4. Isi `CONFIG` di `assets/js/supabase-client.js` dengan URL proyek dan anon/publishable key.
 5. Jalankan juga `private/seed-kunci.sql` untuk mengisi kunci jawaban. Folder `private/` tidak ikut ke GitHub, jadi simpan salinannya.
 

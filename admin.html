@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin | SEKAR Arena</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#003B71">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="assets/css/theme.css">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body>
+<header class="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="index.html">SEKAR Arena</a>
+    <nav class="nav-links" aria-label="Utama">
+      <a href="index.html">Beranda</a>
+      <a href="arena.html">Arena</a>
+      <a href="belajar.html">Belajar</a>
+      <a href="siapik.html">SIAPIK</a>
+      <span class="nav-staff"><a href="host.html">Host</a><a href="monitoring.html">Monitoring</a><a href="admin.html" aria-current="page">Admin</a></span>
+    </nav>
+  </div>
+</header>
+<p class="demo-bar" data-demo-only hidden>Mode demo. Data hanya tersimpan di browser ini. Buka Host dan Arena di dua tab untuk mencoba.</p>
+<main class="mx-auto w-full max-w-[76rem] px-5 py-8">
+  <section id="login" hidden></section>
+  <section id="view" hidden>
+    <h1 class="text-3xl font-extrabold">Admin</h1>
+    <section class="card p-6 mt-6">
+      <h2 class="text-xl font-bold">Semua sesi</h2>
+      <div class="table-wrap mt-3"><table class="table"><thead><tr><th>Kegiatan</th><th>PIN</th><th>Tanggal</th><th>Tahap</th><th><span class="sr-only">Tindakan</span></th></tr></thead><tbody id="sessions"></tbody></table></div>
+    </section>
+
+    <div id="detail" hidden>
+      <section class="card p-6 mt-6">
+        <h2 id="title" class="text-xl font-bold break-words"></h2>
+        <p class="muted text-sm mt-1">Penyesuaian tidak mengubah hasil tes. Nilai asli, nilai baru, alasan, dan akun yang mengubah ikut tercatat di laporan.</p>
+        <div class="flex flex-wrap items-end gap-3 mt-4">
+          <label class="field">Pilar<select id="pillar"></select></label>
+          <label class="field">Tampilkan<select id="filter"><option value="below">Di bawah target</option><option value="adjusted">Sudah disesuaikan</option><option value="all">Semua peserta</option></select></label>
+          <label class="field">Cari nama<input id="search" type="search" autocomplete="off"></label>
+        </div>
+        <p id="info" class="mt-4 font-semibold"></p>
+        <div class="table-wrap mt-2"><table class="table"><thead><tr><th>Nama</th><th class="r">Post</th><th class="r">Remedial</th><th class="r">Hasil tes</th><th class="r">Disesuaikan</th><th><span class="sr-only">Tindakan</span></th></tr></thead><tbody id="rows"></tbody></table></div>
+      </section>
+      <section class="card p-6 mt-6">
+        <h2 class="text-xl font-bold">Riwayat penyesuaian</h2>
+        <div class="table-wrap mt-3"><table class="table"><thead><tr><th>Waktu</th><th>Peserta</th><th>Pilar</th><th class="r">Nilai</th><th>Alasan</th><th>Oleh</th></tr></thead><tbody id="history"></tbody></table></div>
+      </section>
+    </div>
+  </section>
+</main>
+<dialog id="dialog" class="card p-6 w-full max-w-md" aria-labelledby="dialog-title">
+  <form id="adjust" method="dialog" class="space-y-4">
+    <h2 id="dialog-title" class="text-xl font-bold break-words"></h2>
+    <p id="dialog-info" class="muted"></p>
+    <label class="field">Nilai baru (0 sampai 100)<input name="value" type="number" min="0" max="100" step="0.1" inputmode="decimal" required></label>
+    <label class="field">Alasan, minimal 10 karakter<input name="reason" minlength="10" maxlength="300" autocomplete="off" required></label>
+    <div class="flex flex-wrap gap-3"><button class="btn btn-primary">Simpan</button><button type="button" id="cancel" class="btn btn-outline">Batal</button><button type="button" id="undo" class="btn btn-warn ml-auto">Kembalikan ke hasil tes</button></div>
+  </form>
+</dialog>
+<footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
+<script type="module">
+  import { PHASES, PILLARS, getPillar, isMix } from './assets/js/data-modules.js';
+  import { avatarSvg } from './assets/js/avatars.js';
+  import { buildRows, formatNumber } from './assets/js/report-pillars.js';
+  import { $, esc, markDemo, requireStaff, toast, withBusy } from './assets/js/session-gate.js';
+  import { getApi } from './assets/js/supabase-client.js';
+
+  markDemo();
+  const api = await getApi();
+  let sessions = [];
+  let data = null;
+  let editing = null;
+  const phaseLabel = (id) => PHASES.find((p) => p.id === id).label;
+  const time = (value) => new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+
+  async function loadSessions() {
+    sessions = await api.listSessions();
+    $('#sessions').innerHTML = sessions.length ? sessions.map((s) => `<tr><td class="font-semibold" style="white-space:normal">${esc(s.title)}</td><td class="num">${s.pin}</td><td>${time(s.created_at)}</td><td>${phaseLabel(s.phase)}</td><td class="r whitespace-nowrap"><button type="button" class="btn btn-outline btn-small" data-open="${s.id}">Kelola nilai</button> ${s.phase === 'selesai' ? `<button type="button" class="btn btn-warn btn-small" data-delete="${s.id}">Hapus</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Belum ada sesi.</td></tr>';
+  }
+  async function open(id) {
+    const [session, participants, scores, adjustments] = await Promise.all([api.getSession(id), api.listParticipants(id), api.listScores(id), api.listAdjustments(id)]);
+    const first = data?.session.id !== id;
+    data = { session, participants, scores, adjustments };
+    if (first) {
+      $('#pillar').innerHTML = PILLARS.map((p) => `<option value="${p.id}">${p.short}</option>`).join('');
+      if (!isMix(session.pillar)) $('#pillar').value = session.pillar;
+    }
+    $('#detail').hidden = false;
+    paint();
+  }
+  function paint() {
+    const { session, participants, scores, adjustments } = data;
+    $('#title').textContent = `Nilai: ${session.title}`;
+    const rows = buildRows($('#pillar').value, participants, scores, adjustments).filter((r) => r.post !== null);
+    const below = rows.filter((r) => r.reported < session.target);
+    const query = $('#search').value.trim().toLowerCase();
+    const mode = $('#filter').value;
+    const shown = (mode === 'below' ? below : mode === 'adjusted' ? rows.filter((r) => r.adjusted !== null) : rows).filter((r) => r.nickname.toLowerCase().includes(query));
+    $('#info').textContent = rows.length ? `${below.length} dari ${rows.length} peserta di bawah target ${session.target}.` : 'Belum ada nilai post untuk pilar ini.';
+    const faces = new Map(participants.map((p) => [p.id, p.avatar]));
+    $('#rows').innerHTML = shown.length ? shown.map((r) => `<tr><td>${avatarSvg(faces.get(r.id), 28)} ${esc(r.nickname)}</td><td class="r">${formatNumber(r.post)}</td><td class="r">${formatNumber(r.remedial)}</td><td class="r font-bold">${formatNumber(r.final)}</td><td class="r font-bold">${formatNumber(r.adjusted)}</td><td class="r"><button type="button" class="btn btn-outline btn-small" data-edit="${r.id}" aria-label="Sesuaikan nilai ${esc(r.nickname)}">Sesuaikan</button></td></tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada peserta pada pilihan ini.</td></tr>';
+    const names = new Map(participants.map((p) => [p.id, p.nickname]));
+    $('#history').innerHTML = adjustments.length ? [...adjustments].reverse().map((a) => `<tr><td>${time(a.created_at)}</td><td>${esc(names.get(a.participant_id) ?? 'Peserta')}</td><td>${getPillar(a.pillar).short}</td><td class="r font-bold">${a.value === null ? 'Dikembalikan' : formatNumber(a.value)}</td><td style="min-width:14rem;white-space:normal">${esc(a.reason)}</td><td>${esc(a.actor)}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">Belum ada penyesuaian.</td></tr>';
+  }
+  for (const id of ['#pillar', '#filter']) $(id).addEventListener('change', paint);
+  $('#search').addEventListener('input', paint);
+
+  $('#sessions').addEventListener('click', (e) => {
+    const { open: openId, delete: deleteId } = e.target.dataset;
+    if (openId) withBusy(e.target, async () => { await open(openId); $('#detail').scrollIntoView({ behavior: 'smooth' }); });
+    if (deleteId) {
+      const s = sessions.find((x) => x.id === deleteId);
+      if (!confirm(`Hapus permanen sesi "${s.title}" beserta semua peserta, nilai, dan riwayatnya? Unduh laporannya dulu bila masih diperlukan.`)) return;
+      withBusy(e.target, async () => {
+        await api.deleteSession(deleteId);
+        if (data?.session.id === deleteId) { data = null; $('#detail').hidden = true; }
+        await loadSessions();
+        toast('Sesi dihapus.');
+      });
+    }
+  });
+  $('#rows').addEventListener('click', (e) => {
+    if (!e.target.dataset.edit) return;
+    const row = buildRows($('#pillar').value, data.participants, data.scores, data.adjustments).find((r) => r.id === e.target.dataset.edit);
+    editing = { id: row.id, pillar: $('#pillar').value };
+    $('#dialog-title').textContent = `Sesuaikan nilai ${row.nickname}`;
+    $('#dialog-info').textContent = `${getPillar(editing.pillar).short}. Hasil tes ${formatNumber(row.final)}, target ${data.session.target}.`;
+    $('#adjust').reset();
+    $('#adjust').elements.value.value = row.adjusted ?? '';
+    $('#undo').hidden = row.adjusted === null;
+    $('#dialog').showModal();
+  });
+  const store = (button, value, reason) => withBusy(button, async () => {
+    await api.adjustScore(editing.id, editing.pillar, value, reason);
+    $('#dialog').close();
+    await open(data.session.id);
+    toast('Penyesuaian tercatat.');
+  });
+  $('#adjust').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    store($('#adjust .btn-primary'), Number(f.value.value), f.reason.value);
+  });
+  $('#undo').addEventListener('click', (e) => store(e.target, null, $('#adjust').elements.reason.value.trim() || 'Dikembalikan ke hasil tes'));
+  $('#cancel').addEventListener('click', () => $('#dialog').close());
+
+  await requireStaff($('#login'), ['admin']);
+  $('#view').hidden = false;
+  await withBusy(null, loadSessions);
+</script>
+</body>
+</html>

@@ -1,18 +1,22 @@
 // SEKAR Arena: rekap per pilar, CSV, manifest, dan grafik.
 // Tiap pilar selalu dihitung dan diekspor terpisah. Tidak ada skor gabungan.
 
-import { APP, EVALUATIONS, PILLARS, getPillar } from './data-modules.js';
+import { APP, EVALUATIONS, PILLARS, findQuestion, getPillar, pillarOf } from './data-modules.js';
 
 const round = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null : Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d);
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
 export const normalize = (raw, max) => round((raw * 100) / max);
+/** Konversi linear 0-100 ke skala 1-5: 0 menjadi 1, 50 menjadi 3, 100 menjadi 5. */
+export const toScale = (n) => (n === null || n === undefined ? null : round(1 + Number(n) / 25, 2));
 export const formatNumber = (n, digits = 1) =>
   n === null || n === undefined ? '–' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: digits });
 export const formatGain = (n) => (n === null || n === undefined ? '–' : (n > 0 ? '+' : n < 0 ? '−' : '') + formatNumber(Math.abs(n)));
 
 /** Satu baris per peserta untuk satu pilar. */
-export function buildRows(pillarId, participants, scores) {
+export function buildRows(pillarId, participants, scores, adjustments = []) {
+  // Penyesuaian terbaru yang berlaku. Urutan masukan: lama ke baru.
+  const adjusted = new Map(adjustments.filter((a) => a.pillar === pillarId).map((a) => [a.participant_id, a]));
   const byParticipant = new Map();
   for (const s of scores) {
     if (s.pillar !== pillarId) continue;
@@ -23,7 +27,11 @@ export function buildRows(pillarId, participants, scores) {
     const { pre, post, live, remedial } = byParticipant.get(p.id);
     const norm = (s) => (s ? normalize(s.raw_score, s.max_score) : null);
     const [preN, postN, againN] = [norm(pre), norm(post), norm(remedial)];
+    const final = postN === null ? againN : Math.max(postN, againN ?? 0);
+    const change = adjusted.get(p.id);
+    const value = change && change.value !== null ? Number(change.value) : null;
     return {
+      id: p.id,
       nickname: p.nickname,
       segment: p.segment,
       testMax: (pre ?? post)?.max_score ?? null,
@@ -35,7 +43,11 @@ export function buildRows(pillarId, participants, scores) {
       gain: preN === null || postN === null ? null : round(postN - preN),
       remedial: againN,
       // Nilai akhir = tertinggi antara post dan remedial. Nilai post awal tidak pernah ditimpa.
-      final: postN === null ? againN : Math.max(postN, againN ?? 0),
+      final,
+      // Penyesuaian admin tidak mengubah nilai tes. Keduanya selalu ikut dilaporkan.
+      adjusted: value,
+      reason: value === null ? null : change.reason,
+      reported: value ?? final,
       livePoints: live?.raw_score ?? null,
       live: norm(live),
       bestStreak: live?.best_streak ?? null,
@@ -69,6 +81,9 @@ export function summarize(pillarId, rows, target) {
     n_remedial: pick('remedial').length,
     avg_final: round(mean(pick('final'))),
     n_passed: pick('final').filter((v) => v >= target).length,
+    n_adjusted: pick('adjusted').length,
+    avg_reported: round(mean(pick('reported'))),
+    n_passed_reported: pick('reported').filter((v) => v >= target).length,
   };
 }
 
@@ -84,8 +99,12 @@ const COLUMNS = [
   ['Post (0-100)', (r) => r.post],
   ['Gain', (r) => r.gain],
   ['Remedial (0-100)', (r) => r.remedial],
-  ['Nilai akhir (0-100)', (r) => r.final],
-  ['Status target', (r, i, target) => (r.final === null ? null : r.final >= target ? 'Tercapai' : 'Di bawah target')],
+  ['Nilai akhir tes (0-100)', (r) => r.final],
+  ['Penyesuaian admin (0-100)', (r) => r.adjusted],
+  ['Alasan penyesuaian', (r) => r.reason],
+  ['Nilai dilaporkan (0-100)', (r) => r.reported],
+  ['Nilai dilaporkan (skala 1-5)', (r) => toScale(r.reported)],
+  ['Status target', (r, i, target) => (r.reported === null ? null : r.reported >= target ? 'Tercapai' : 'Di bawah target')],
   ['Kuis live (poin)', (r) => r.livePoints],
   ['Kuis live (0-100)', (r) => r.live],
   ['Streak terbaik', (r) => r.bestStreak],
@@ -113,7 +132,8 @@ export function buildPillarCsv(pillarId, session, rows, summary, format = CSV_FO
     ['Sesi', session.title, 'PIN', `PIN ${session.pin}`],
     ['Skala mentah pre/post', scaleOf(rows).test, 'Skala poin live', scaleOf(rows).live],
     ['Rata-rata pre', summary.avg_pre, 'Rata-rata post', summary.avg_post, 'Rata-rata gain', summary.avg_gain, 'Peserta berpasangan', summary.n_paired],
-    ['Sumber nilai post', EVALUATIONS[session.evaluation], 'Target nilai', session.target, 'Rata-rata nilai akhir', summary.avg_final, 'Ikut remedial', summary.n_remedial, 'Mencapai target', summary.n_passed],
+    ['Sumber nilai post', EVALUATIONS[session.evaluation], 'Target nilai', session.target, 'Rata-rata nilai akhir tes', summary.avg_final, 'Ikut remedial', summary.n_remedial, 'Mencapai target (tes)', summary.n_passed],
+    ['Nilai disesuaikan admin', summary.n_adjusted, 'Rata-rata dilaporkan', summary.avg_reported, 'Skala 1-5', toScale(summary.avg_reported), 'Mencapai target (dilaporkan)', summary.n_passed_reported],
     [],
   ];
   const body = rows.map((r, i) => COLUMNS.map(([, get]) => get(r, i, session.target)));
@@ -130,16 +150,30 @@ async function sha256(text) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sesi';
 
+const PHASE_LABELS = { pre: 'Pre', post: 'Post', remedial: 'Remedial' };
+/** Hasil per soal: persentase benar dan skala 1-5, urut tahap, pilar, lalu nomor soal. */
+export function questionRows(stats) {
+  const phases = Object.keys(PHASE_LABELS);
+  const pillars = PILLARS.map((p) => p.id);
+  return stats.map((q) => {
+    const percent = round((q.n_correct * 100) / q.n);
+    return { phase: q.phase, phaseLabel: PHASE_LABELS[q.phase], id: q.question_id, pillar: pillarOf(q.question_id), text: findQuestion(q.question_id)?.text ?? q.question_id, n: q.n, correct: q.n_correct, percent, scale: toScale((q.n_correct * 100) / q.n) };
+  }).sort((a, b) => phases.indexOf(a.phase) - phases.indexOf(b.phase) || pillars.indexOf(a.pillar) - pillars.indexOf(b.pillar) || (a.id < b.id ? -1 : 1));
+}
+
 /** CSV + manifest satu pilar. Mengembalikan [{ name, text }]. */
-export async function buildPillarPack(pillarId, { session, participants, scores }, format = CSV_FORMATS.semicolon) {
-  const rows = buildRows(pillarId, participants, scores);
+export async function buildPillarPack(pillarId, { session, participants, scores, adjustments = [], questions = [] }, format = CSV_FORMATS.semicolon) {
+  const rows = buildRows(pillarId, participants, scores, adjustments);
   const summary = summarize(pillarId, rows, session.target);
   const csv = buildPillarCsv(pillarId, session, rows, summary, format);
   const base = `sekar-arena_${slug(session.title)}_${pillarId}`;
+  const perQuestion = questionRows(questions).filter((q) => q.pillar === pillarId);
+  const questionCsv = `\uFEFF${[['Tahap', 'Kode soal', 'Soal', 'Peserta', 'Menjawab benar', 'Benar (%)', 'Skala 1-5'],
+    ...perQuestion.map((q) => [q.phaseLabel, q.id, q.text, q.n, q.correct, q.percent, q.scale])].map((cells) => cells.map((c) => csvCell(c, format)).join(format.delimiter)).join('\r\n')}\r\n`;
   const manifest = {
     app: APP.name,
     tagline: APP.tagline,
-    schema_version: 2,
+    schema_version: 3,
     generated_at: new Date().toISOString(),
     session: { id: session.id, title: session.title, created_at: session.created_at, evaluation: session.evaluation, target: session.target },
     pillar: { id: pillarId, name: getPillar(pillarId).name },
@@ -155,9 +189,12 @@ export async function buildPillarPack(pillarId, { session, participants, scores 
       columns: COLUMNS.map(([name]) => name),
       sha256: await sha256(csv.text),
     },
+    question_file: { name: `${base}_per-soal.csv`, rows: perQuestion.length, sha256: await sha256(questionCsv) },
+    scale_1_5: '1 + nilai / 25',
   };
   return [
     { name: `${base}.csv`, text: csv.text },
+    { name: `${base}_per-soal.csv`, text: questionCsv },
     { name: `${base}.manifest.json`, text: JSON.stringify(manifest, null, 2) },
   ];
 }
@@ -216,7 +253,7 @@ export function renderPrePostChart(container, summaries) {
     const hit = el('rect', { x: left + band * i, y: top, width: band, height: plotH, fill: 'transparent' });
     hit.addEventListener('pointerenter', () => {
       const title = Object.assign(document.createElement('strong'), { textContent: p.name });
-      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Nilai akhir ${formatNumber(s?.avg_final)}`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
+      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Dilaporkan ${formatNumber(s?.avg_reported)} (skala ${formatNumber(toScale(s?.avg_reported), 2)})`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
         .map((textContent) => Object.assign(document.createElement('div'), { textContent }));
       tip.replaceChildren(title, ...lines);
       tip.hidden = false;

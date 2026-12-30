@@ -39,7 +39,7 @@
 <script type="module">
   import { findQuestion, getPillar, getQuestions, getTopic, isMix, pillarOf, testKind, topicPillars } from './assets/js/data-modules.js';
   import { avatarSvg } from './assets/js/avatars.js';
-  import { isDouble, moveLabel, podiumHtml, renderOptions, shuffledOrder, startTimer } from './assets/js/quiz-engine.js';
+  import { isDouble, moveLabel, PODIUM_REVEALS, podiumHtml, renderOptions, shuffledOrder, startTimer } from './assets/js/quiz-engine.js';
   import { formatGain, formatNumber } from './assets/js/report-pillars.js';
   import { $, esc, getTicket, leaveSession, markDemo, toast, watchState, withBusy } from './assets/js/session-gate.js';
   import { getApi } from './assets/js/supabase-client.js';
@@ -65,6 +65,18 @@
   };
 
   const podium = (state) => (state.leaderboard?.length ? `<div class="card p-4 mt-5"><h2 class="text-lg font-bold text-center">Podium</h2>${podiumHtml(state.leaderboard, { compact: true })}</div>` : '');
+
+  /** Hujan kelopak sebentar di layar peserta. Tidak menghalangi sentuhan dan hilang sendiri. */
+  function celebrate() {
+    $('.celebrate')?.remove();
+    const colors = ['#4f90cc', '#f2b61f', '#8b2635', '#0a4f8a', '#ffe08a'];
+    const layer = Object.assign(document.createElement('div'), { className: 'celebrate', innerHTML: Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--dx:${(i % 7) * 1.4 - 4}rem;--d:${1.8 + (i % 5) * 0.3}s;--at:${(i % 9) * 0.07}s;--c:${colors[i % 5]}"></i>`).join('') });
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.append(layer);
+    setTimeout(() => layer.remove(), 4200);
+    navigator.vibrate?.([60, 40, 90]);
+  }
+  const CHEERS = ['Selamat, benar!', 'Mantap, benar!', 'Jos, jawabanmu tepat!', 'Keren, benar lagi!'];
 
   const standing = ({ standing: s }) => {
     if (!s) return '';
@@ -153,14 +165,17 @@
   function renderLive(state, now) {
     const s = state.session;
     const question = getQuestions(s.pillar, 'live')[s.question_index];
-    const head = `<p class="muted font-semibold">${getTopic(s.pillar).short}, soal ${s.question_index + 1} dari ${getQuestions(s.pillar, 'live').length} ${isDouble(s.pillar, s.question_index) ? '<span class="badge">Poin ganda</span>' : ''}</p>`;
+    const head = `<p class="muted font-semibold">${['open', 'reveal'].includes(s.question_state) ? `<span class="badge badge-tone">${getPillar(pillarOf(question.id)).short}</span> ` : ''}Soal ${s.question_index + 1} dari ${getQuestions(s.pillar, 'live').length} ${isDouble(s.pillar, s.question_index) ? '<span class="badge">Poin ganda</span>' : ''}</p>`;
     if (s.question_state === 'idle') {
       stage.innerHTML = message('Kuis live segera dimulai', 'Jawab cepat dan tepat. Jawaban benar beruntun mendapat bonus streak, dan soal terakhir bernilai ganda.');
       return;
     }
     if (s.question_state === 'leaderboard') {
       const last = s.question_index === getQuestions(s.pillar, 'live').length - 1;
-      stage.innerHTML = `${head}${standing(state)}${(last ? podium(state) : board(state)) || message('Belum ada skor', 'Belum ada jawaban yang masuk.')}`;
+      const place = state.standing?.rank;
+      const winner = last && place <= 5;
+      if (winner) setTimeout(celebrate, PODIUM_REVEALS[place - 1] * 1000);
+      stage.innerHTML = `${head}${winner ? `<p class="rise-late text-2xl font-extrabold mt-3" style="--at:${PODIUM_REVEALS[place - 1]}s">Selamat, Anda juara ${place}!</p>` : ''}${last ? '' : standing(state)}${(last ? podium(state) && podium(state) + `<div class="rise-late" style="--at:${PODIUM_REVEALS[0]}s">${standing(state)}</div>` : board(state)) || message('Belum ada skor', 'Belum ada jawaban yang masuk.')}`;
       return;
     }
     const revealed = s.question_state === 'reveal';
@@ -175,7 +190,9 @@
       renderOptions($('#options'), question, { live: true, picked: mine?.choice ?? null, correct: state.reveal.correct, disabled: true });
       const verdict = !mine ? 'Anda belum menjawab soal ini.' : mine.correct
         ? `+${formatNumber(mine.points, 0)} poin${mine.streak > 1 ? `, streak ${mine.streak}` : ''}` : 'Belum tepat. Streak kembali ke nol.';
-      note.innerHTML = `<div class="card p-5"><p class="text-2xl font-extrabold">${verdict}</p><p class="muted mt-1">${esc(state.reveal.explanation)}</p>${standing(state)}</div>`;
+      const cheer = !mine ? 'Waktu habis' : !mine.correct ? 'Tetap semangat!' : mine.streak > 1 ? CHEERS[1 + ((mine.streak - 2) % 3)] : CHEERS[0];
+      if (mine?.correct) celebrate();
+      note.innerHTML = `<div class="card p-5"><div class="flex items-center gap-4"><span class="${mine?.correct ? 'jump' : ''}">${avatarSvg(state.me.avatar, 72)}</span><div><p class="font-bold text-lg text-[color:var(--bi-700)]">${cheer}</p><p class="text-2xl font-extrabold">${verdict}</p></div></div><p class="muted mt-1">${esc(state.reveal.explanation)}</p>${standing(state)}</div>`;
       return;
     }
 
@@ -219,6 +236,7 @@
     $('#offline').hidden = true;
     const s = state.session;
     const done = Boolean(state.me.scores[`${topicPillars(s.pillar)[0]}:${s.phase}`]);
+    document.body.dataset.tone = s.phase === 'live' && ['open', 'reveal'].includes(s.question_state) ? pillarOf(getQuestions(s.pillar, 'live')[s.question_index].id) : '';
     const key = JSON.stringify([s.phase, s.pillar, s.phase === 'live' && [s.question_index, s.question_state, s.question_started_at], ['pre', 'post'].includes(s.phase) && done, state.leaderboard, state.remedial]);
     if (key === shownKey) return;
     shownKey = key;
@@ -241,7 +259,7 @@
     } else if (s.phase === 'remedial') {
       const again = topicPillars(s.pillar).some((p) => state.me.scores[`${p}:remedial`]);
       if (state.remedial.length) renderTest(state);
-      else stage.innerHTML = message(again ? 'Remedial terkirim' : 'Anda tidak perlu remedial', again ? 'Nilai yang dipakai adalah yang tertinggi.' : 'Tunggu sebentar, peserta lain sedang mengulang.', scoreCard(state)) + renderReview(s.pillar);
+      else stage.innerHTML = message(again ? 'Remedial terkirim' : 'Anda tidak perlu remedial', again ? 'Nilai yang dipakai adalah yang tertinggi.' : 'Silakan baca pembahasan sambil menunggu sesi dilanjutkan.', scoreCard(state)) + renderReview(s.pillar);
     } else stage.innerHTML = message('Sesi selesai', 'Terima kasih sudah ikut belajar.', scoreCard(state) + '<a class="btn btn-outline mt-6" href="siapik.html">Coba latihan SIAPIK</a>') + podium(state) + renderReview(s.pillar) + board(state);
   }
 

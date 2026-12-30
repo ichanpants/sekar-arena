@@ -28,6 +28,9 @@ const MESSAGES = {
   SESI_TIDAK_DITEMUKAN: 'Sesi tidak ditemukan atau sudah ditutup.',
   PIN_PENUH: 'PIN baru belum berhasil dibuat. Coba lagi.',
   TIDAK_PERLU_REMEDIAL: 'Tidak ada nilai yang perlu diulang.',
+  TIDAK_BERWENANG: 'Hanya admin yang bisa melakukan ini.',
+  NILAI_TIDAK_DITEMUKAN: 'Peserta ini belum punya nilai post di pilar tersebut.',
+  ALASAN_TIDAK_VALID: 'Isi nilai 0 sampai 100 dan alasan minimal 10 karakter.',
   LOGIN_GAGAL: 'Email atau kata sandi tidak cocok.',
 };
 
@@ -75,6 +78,11 @@ export function createSupabaseBackend(client) {
 
     createSession: (title, topic = 'ekd', evaluation = 'live', target = 70) =>
       rpc('host_create_session', { p_title: title, p_topic: topic, p_evaluation: evaluation, p_target: target }),
+    adjustScore: (participantId, pillar, value, reason) =>
+      rpc('admin_adjust_score', { p_participant: participantId, p_pillar: pillar, p_value: value, p_reason: reason }),
+    deleteSession: (id) => rpc('admin_delete_session', { p_session: id }),
+    listAdjustments: (id) => all(() => client.from('score_adjustments').select('*').eq('session_id', id).order('id')),
+    getQuestionStats: (id) => rpc('question_stats', { p_session: id }),
     getProgress: (id) => rpc('session_progress', { p_session: id }),
     listSessions: () => unwrap(client.from('sessions').select('*').order('created_at', { ascending: false }).limit(100)),
     getSession: (id) => unwrap(client.from('sessions').select('*').eq('id', id).single()),
@@ -109,6 +117,7 @@ export function createDemoBackend(storage) {
   const load = () => {
     const db = JSON.parse(storage.getItem(DEMO_STORE) ?? 'null') ?? { sessions: [], participants: [], scores: [], logs: [] };
     for (const s of db.sessions) { s.evaluation ??= 'live'; s.target ??= 70; } // sesi demo dari versi lama
+    db.adjustments ??= [];
     return db;
   };
   const save = (db) => storage.setItem(DEMO_STORE, JSON.stringify(db));
@@ -244,7 +253,42 @@ export function createDemoBackend(storage) {
       const participants = db.participants.filter((p) => p.session_id === id);
       const scores = db.scores.filter((s) => s.session_id === id);
       const { target } = findSession(db, id);
-      return PILLARS.map((p) => summarize(p.id, buildRows(p.id, participants, scores), target));
+      const adjustments = db.adjustments.filter((a) => a.session_id === id);
+      return PILLARS.map((p) => summarize(p.id, buildRows(p.id, participants, scores, adjustments), target));
+    },
+    async adjustScore(participantId, pillar, value, reason) {
+      const db = load();
+      const post = scoreOf(db, participantId, pillar, 'post') ?? fail('NILAI_TIDAK_DITEMUKAN');
+      const text = reason.trim();
+      if ((value !== null && !(value >= 0 && value <= 100)) || text.length < 10 || text.length > 300) fail('ALASAN_TIDAK_VALID');
+      db.adjustments.push({ id: db.adjustments.length + 1, session_id: post.session_id, participant_id: participantId, pillar, value, reason: text, actor: 'demo', created_at: new Date().toISOString() });
+      save(db);
+    },
+    async deleteSession(id) {
+      const db = load();
+      if (findSession(db, id).phase !== 'selesai') fail('SESI_TIDAK_DITEMUKAN');
+      db.sessions = db.sessions.filter((s) => s.id !== id);
+      for (const table of ['participants', 'scores', 'logs', 'adjustments']) db[table] = db[table].filter((r) => r.session_id !== id);
+      save(db);
+    },
+    listAdjustments: async (id) => load().adjustments.filter((a) => a.session_id === id),
+    async getQuestionStats(id) {
+      const db = load();
+      const s = findSession(db, id);
+      const stats = new Map();
+      for (const row of db.scores) {
+        if (row.session_id !== id || row.phase === 'live') continue;
+        const kind = row.phase === 'post' ? (s.evaluation === 'live' ? 'live' : 'test') : testKind(row.phase, s.evaluation);
+        for (const q of getQuestions(isMix(s.pillar) ? s.pillar : row.pillar, kind)) {
+          if (pillarOf(q.id) !== row.pillar) continue;
+          const key = `${row.phase}:${q.id}`;
+          if (!stats.has(key)) stats.set(key, { phase: row.phase, question_id: q.id, n: 0, n_correct: 0 });
+          const entry = stats.get(key);
+          entry.n += 1;
+          if (row.answers[q.id] === DEMO_KEYS[q.id]?.correct && row.answers[q.id] !== undefined) entry.n_correct += 1;
+        }
+      }
+      return [...stats.values()];
     },
     getKey: async (questionId) => DEMO_KEYS[questionId],
     async addLog(id, mode, status, detail) {

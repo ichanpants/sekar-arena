@@ -165,7 +165,7 @@ export function podiumHtml(rows, { compact = false } = {}) {
     const size = compact ? (i ? 40 : 52) : [104, 84, 76, 60, 60][i];
     return `<div class="podium-${i + 1}" style="${vars}"><div class="podium-person">${i === 0 ? '<span class="podium-crown" aria-hidden="true"></span>' : ''}${avatarSvg(r.avatar, size)}<p class="podium-name">${esc(r.nickname)}</p><p class="num podium-points">${r.points.toLocaleString('id-ID')}</p></div><div class="podium-block"><span class="sr-only">Peringkat </span>${r.rank}</div></div>`;
   };
-  const petals = Array.from({ length: 28 }, (_, i) => `<i class="petal" style="--x:${(i * 37) % 100}%;--dx:${(i % 5) * 1.5 - 3}rem;--d:${3 + (i % 4) * 0.6}s;--fall:${PODIUM_REVEALS[0] + (i % 7) * 0.3}s;--c:${['#4f90cc', '#ffe08a', '#dce9f5', '#0a4f8a'][i % 4]}"></i>`).join('');
+  const petals = Array.from({ length: 28 }, (_, i) => `<i class="petal" style="--x:${(i * 37) % 100}%;--dx:${(i % 5) * 1.5 - 3}rem;--d:${3 + (i % 4) * 0.6}s;--fall:${PODIUM_REVEALS[0] + (i % 7) * 0.3}s;--c:${['#4f90cc', '#f2b61f', '#8b2635', '#0a4f8a'][i % 4]}"></i>`).join('');
   return `<div class="podium ${compact ? 'podium-compact' : ''}">${[3, 1, 0, 2, 4].map(place).join('')}${petals}</div>`;
 }
 
@@ -192,7 +192,48 @@ export function createSound() {
     tick: [[880, 0, 0.06]],
     over: [[196, 0, 0.7]],
     reveal: [[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.35]],
-    podium: [[330, 0, 0.3], [392, 0.9, 0.3], [440, 1.9, 0.3], [523, 3, 0.3], [659, 4.4, 0.25], [784, 4.55, 0.25], [1047, 4.7, 0.9]],
+  };
+  /** Satu "jeng": akor tebal seperti pukulan orkestra, ditambah dentum bas. */
+  const stab = (chord, at, length, volume) => {
+    const start = context.currentTime + at;
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3800, start);
+    filter.frequency.exponentialRampToValueAtTime(700, start + length);
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    filter.connect(gain).connect(context.destination);
+    for (const frequency of chord) {
+      for (const detune of [-7, 7]) {
+        const oscillator = context.createOscillator();
+        oscillator.type = 'sawtooth';
+        oscillator.frequency.value = frequency;
+        oscillator.detune.value = detune;
+        oscillator.connect(filter);
+        oscillator.start(start);
+        oscillator.stop(start + length);
+      }
+    }
+    note(chord[0] / 2, at, Math.min(length, 0.6), { type: 'sine', volume: 0.3 });
+  };
+  /** "Jeng-jeng" untuk tiap peringkat yang muncul, genderang, lalu fanfare untuk juara 1. */
+  const podium = () => {
+    const chords = [[131, 156, 196, 262], [147, 175, 220, 294], [156, 196, 233, 311], [196, 247, 294, 392]];
+    chords.forEach((chord, i) => {
+      const at = PODIUM_REVEALS[4 - i];
+      stab(chord, at, 0.14, 0.05 + i * 0.008);
+      stab(chord, at + 0.17, 0.6, 0.06 + i * 0.008);
+    });
+    const [first, second] = PODIUM_REVEALS;
+    for (let t = second + 0.55; t < first - 0.05; t += 0.055) {
+      note(92 + Math.random() * 14, t, 0.09, { volume: 0.04 + 0.12 * ((t - second) / (first - second)) });
+    }
+    const win = [131, 165, 196, 262, 330];
+    stab(win, first, 0.14, 0.08);
+    stab(win, first + 0.17, 0.14, 0.08);
+    stab(win, first + 0.36, 1.9, 0.09);
+    [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, first + 0.4 + i * 0.11, i === 4 ? 1.3 : 0.22, { volume: 0.11 }));
   };
   return {
     enabled: true,
@@ -201,29 +242,46 @@ export function createSound() {
       try {
         context ??= new AudioContext();
         context.resume();
-        for (const [frequency, at, length] of tunes[name]) note(frequency, at, length);
+        if (name === 'podium') podium();
+        else for (const [frequency, at, length] of tunes[name]) note(frequency, at, length);
       } catch { /* peramban tanpa Web Audio tetap bisa memakai kuis */ }
     },
   };
 }
 
 /**
- * Musik lobi: lagu pendek gubahan sendiri yang dimainkan langsung oleh Web Audio
- * (marimba, bass, shaker), jadi tidak ada rekaman atau hak cipta pihak lain.
+ * Dua lagu pendek gubahan sendiri yang dimainkan langsung oleh Web Audio, jadi tidak ada
+ * rekaman atau hak cipta pihak lain. `lobby` santai (marimba, bass, shaker), `quiz` lebih
+ * cepat dan riang (ditambah dram, bass berlari, dan tepukan).
+ * Nada MIDI per not seperdelapan, 0 = diam. Bass satu nada per dua ketukan.
  */
-export function createLobbyMusic() {
-  const STEP = 60 / 112 / 2; // not seperdelapan pada 112 ketukan per menit
-  // Nada MIDI per not seperdelapan, 0 = diam. Delapan birama berulang.
-  const melody = [
-    72, 0, 76, 79, 0, 76, 81, 79, 0, 76, 0, 74, 72, 0, 0, 67,
-    69, 0, 72, 74, 0, 72, 76, 74, 0, 72, 0, 69, 67, 0, 0, 0,
-    72, 0, 76, 79, 0, 81, 84, 0, 83, 81, 79, 0, 76, 0, 78, 79,
-    81, 79, 0, 76, 74, 0, 71, 74, 72, 0, 67, 0, 72, 0, 84, 0,
-  ];
-  const bass = [48, 43, 48, 43, 45, 52, 43, 50, 48, 43, 52, 48, 50, 43, 48, 43]; // satu nada per dua ketukan
+export const TRACKS = {
+  lobby: {
+    bpm: 112, swing: 0.16,
+    melody: [
+      72, 0, 76, 79, 0, 76, 81, 79, 0, 76, 0, 74, 72, 0, 0, 67,
+      69, 0, 72, 74, 0, 72, 76, 74, 0, 72, 0, 69, 67, 0, 0, 0,
+      72, 0, 76, 79, 0, 81, 84, 0, 83, 81, 79, 0, 76, 0, 78, 79,
+      81, 79, 0, 76, 74, 0, 71, 74, 72, 0, 67, 0, 72, 0, 84, 0,
+    ],
+    bass: [48, 43, 48, 43, 45, 52, 43, 50, 48, 43, 52, 48, 50, 43, 48, 43],
+  },
+  quiz: {
+    bpm: 144, swing: 0, beat: true,
+    melody: [
+      74, 78, 81, 0, 78, 81, 86, 0, 83, 0, 81, 78, 76, 0, 78, 0,
+      79, 83, 86, 0, 83, 79, 83, 0, 81, 0, 78, 76, 73, 0, 76, 0,
+      74, 78, 81, 0, 86, 0, 85, 83, 81, 83, 81, 0, 78, 0, 74, 0,
+      76, 79, 83, 0, 81, 79, 76, 73, 74, 0, 81, 0, 86, 0, 0, 0,
+    ],
+    bass: [50, 50, 47, 45, 43, 43, 45, 45, 50, 50, 47, 47, 40, 45, 50, 45],
+  },
+};
+export function createMusic() {
   let context;
   let master;
   let timer;
+  let track;
   let step = 0;
   let nextAt = 0;
   const hertz = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -252,27 +310,48 @@ export function createLobbyMusic() {
     source.connect(filter).connect(gain).connect(master);
     source.start(at);
   };
+  const kick = (at) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.setValueAtTime(140, at);
+    oscillator.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+    gain.gain.setValueAtTime(0.32, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+    oscillator.connect(gain).connect(master);
+    oscillator.start(at);
+    oscillator.stop(at + 0.18);
+  };
   const schedule = () => {
+    const { melody, bass, bpm, swing, beat } = track;
+    const STEP = 60 / bpm / 2;
     // Tab yang lama di latar belakang melanjutkan dari sekarang, bukan mengejar nada lama.
     if (nextAt < context.currentTime) nextAt = context.currentTime + 0.05;
     while (nextAt < context.currentTime + 0.4) {
       const i = step % melody.length;
-      const at = nextAt + (i % 2 ? STEP * 0.16 : 0); // sedikit ayunan agar terasa jenaka
+      const at = nextAt + (i % 2 ? STEP * swing : 0); // sedikit ayunan agar terasa jenaka
       if (melody[i]) {
         hit(hertz(melody[i]), at, 0.38, 0.16, 'sine');
         hit(hertz(melody[i]) * 4, at, 0.07, 0.035, 'sine');
       }
-      if (i % 4 === 0) hit(hertz(bass[i / 4]), at, 0.42, 0.15, 'triangle');
-      if (i % 4 === 2) hit(hertz(bass[(i - 2) / 4] + 12), at, 0.12, 0.05, 'triangle');
-      shake(at, i % 2 ? 0.03 : 0.014);
+      const low = bass[Math.floor(i / 4)];
+      if (beat) {
+        hit(hertz(low + (i % 2 ? 12 : 0)), at, 0.17, 0.13, 'triangle');
+        if (i % 2 === 0) kick(at);
+        if (i % 4 === 2) { shake(at, 0.16); shake(at + 0.012, 0.12); } // tepukan
+        shake(at, i % 2 ? 0.055 : 0.02);
+      } else {
+        if (i % 4 === 0) hit(hertz(low), at, 0.42, 0.15, 'triangle');
+        if (i % 4 === 2) hit(hertz(low + 12), at, 0.12, 0.05, 'triangle');
+        shake(at, i % 2 ? 0.03 : 0.014);
+      }
       step++;
       nextAt += STEP;
     }
   };
   return {
     enabled: true,
-    start() {
-      if (timer) return;
+    /** Aman dipanggil berulang. Lagu yang sama terus berjalan, hanya volumenya yang mengikuti. */
+    start(name = 'lobby', volume = 0.7) {
       try {
         if (!context) {
           context = new AudioContext();
@@ -284,7 +363,10 @@ export function createLobbyMusic() {
         }
         context.resume();
         master.gain.cancelScheduledValues(context.currentTime);
-        master.gain.setValueAtTime(0.7, context.currentTime);
+        master.gain.setTargetAtTime(volume, context.currentTime, 0.12);
+        if (timer && track === TRACKS[name]) return;
+        clearInterval(timer);
+        track = TRACKS[name];
         step = 0;
         nextAt = context.currentTime + 0.1;
         timer = setInterval(schedule, 120);
@@ -294,8 +376,8 @@ export function createLobbyMusic() {
       if (!timer) return;
       clearInterval(timer);
       timer = undefined;
-      master.gain.setValueAtTime(master.gain.value, context.currentTime);
-      master.gain.linearRampToValueAtTime(0.0001, context.currentTime + 0.5);
+      master.gain.cancelScheduledValues(context.currentTime);
+      master.gain.setTargetAtTime(0, context.currentTime, 0.12);
     },
   };
 }
