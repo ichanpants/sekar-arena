@@ -37,7 +37,9 @@
         <h2 class="text-xl font-bold">Buat sesi baru</h2>
         <label class="field">Nama kegiatan<input name="title" minlength="3" maxlength="80" required></label>
         <label class="field">Format tes<select name="topic"><option value="ekd">Per pilar, 5 soal tiap pilar</option><option value="mix10">Gabungan semua materi, 10 soal</option><option value="mix15">Gabungan semua materi, 15 soal</option></select></label>
-        <p class="muted text-sm">Pada format gabungan, satu tes mencakup kelima pilar dan nilainya tetap dicatat per pilar.</p>
+        <label class="field">Penilaian akhir<select name="evaluation"><option value="live">Kuis live, dengan papan skor dan podium</option><option value="post">Post-test, dikerjakan masing-masing</option></select></label>
+        <label class="field">Target nilai per pilar (1 sampai 100)<input name="target" type="number" inputmode="numeric" min="1" max="100" value="70" required></label>
+        <p class="muted text-sm">Hasil kuis live langsung menjadi nilai post, jadi post-test tidak diperlukan. Pre-test opsional. Peserta di bawah target bisa ikut remedial.</p>
         <button class="btn btn-primary w-full">Buat sesi dan PIN</button>
       </form>
       <div class="card p-6"><h2 class="text-xl font-bold">Sesi sebelumnya</h2><ul id="sessions" class="mt-2"></ul></div>
@@ -94,11 +96,11 @@
 </main>
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
-  import { MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, pillarOf, topicPillars } from './assets/js/data-modules.js';
+  import { EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js';
   import { canDownload } from './assets/js/drive-proxy.js';
   import { exportPack, webhookSummary } from './assets/js/m365-bridge.js';
   import { avatarSvg } from './assets/js/avatars.js';
-  import { GRACE_MS, buildBoard, createLobbyMusic, createSound, isDouble, moveLabel, renderOptions, startTimer } from './assets/js/quiz-engine.js';
+  import { GRACE_MS, buildBoard, createLobbyMusic, createSound, isDouble, moveLabel, podiumHtml, renderOptions, startTimer } from './assets/js/quiz-engine.js';
   import { formatNumber, saveFile } from './assets/js/report-pillars.js';
   import { $, esc, markDemo, requireStaff, timeLeft, toast, withBusy } from './assets/js/session-gate.js';
   import { getApi, isDemo } from './assets/js/supabase-client.js';
@@ -107,7 +109,9 @@
   const api = await getApi();
   let session = null;
   let participants = [];
-  let scores = [];
+  let scores = []; // hanya baris kuis live, dibaca saat jawaban atau papan skor dibuka
+  const NO_PROGRESS = { participants: 0, answered: 0, below: 0, still_below: 0 };
+  let progress = NO_PROGRESS;
   let answerKey = null;
   let stageKey = '';
   let stopTimer = () => {};
@@ -128,12 +132,12 @@
   });
   $('#create').addEventListener('submit', (event) => {
     event.preventDefault();
-    withBusy($('#create button'), async () => { openRoom(await api.createSession(event.target.elements.title.value, event.target.elements.topic.value)); event.target.reset(); });
+    withBusy($('#create button'), async () => { const f = event.target.elements; openRoom(await api.createSession(f.title.value, f.topic.value, f.evaluation.value, Number(f.target.value))); event.target.reset(); });
   });
   $('#back').addEventListener('click', showPicker);
 
   function openRoom(s) {
-    session = s; participants = []; scores = []; stageKey = '';
+    session = s; participants = []; scores = []; progress = NO_PROGRESS; stageKey = '';
     history.replaceState(null, '', `#${s.id}`);
     $('#picker').hidden = true; $('#room').hidden = false; $('#sync').hidden = true;
     $('#title').textContent = s.title;
@@ -141,18 +145,24 @@
     paint(); poll(); paintLogs();
   }
 
+  const moment = () => JSON.stringify([session?.id, session?.phase, session?.pillar, session?.question_index, session?.question_state]);
   async function poll() {
     clearTimeout(pollTimer);
     const id = session?.id;
     if (!id) return;
     try {
       if (isDemo && session.phase !== 'selesai') await api.playBots(id);
-      const [p, s] = await Promise.all([api.listParticipants(id), api.listScores(id)]);
+      const at = moment();
+      const next = await api.getProgress(id);
+      // Daftar nama hanya diunduh ulang bila ada yang baru masuk.
+      const people = next.participants > participants.length ? await api.listParticipants(id) : participants;
       if (session?.id !== id) return;
-      if (p.length > participants.length && session.phase === 'lobby') sound.play('join');
-      participants = p; scores = s;
+      if (people.length > participants.length && session.phase === 'lobby') sound.play('join');
+      participants = people;
+      // Hitungan dari soal atau tahap sebelumnya tidak berlaku untuk yang sekarang.
+      if (moment() === at) progress = next;
       paint();
-      if (session.question_state === 'open' && participants.length && answeredCount() >= participants.length) await closeQuestion();
+      if (moment() === at && session.question_state === 'open' && progress.participants && progress.answered >= progress.participants) await closeQuestion();
     } catch (error) { if (!error.code) console.error(error); }
     pollTimer = setTimeout(poll, isDemo ? 1000 : 3000);
   }
@@ -162,6 +172,7 @@
     moving = true;
     try {
       session = await api.setPhase(session.id, { phase: session.phase, pillar: session.pillar, questionIndex: session.question_index, questionState: 'idle', ...patch });
+      progress = { ...progress, answered: 0 };
     } finally { moving = false; }
     paint();
   }
@@ -188,23 +199,25 @@
     if (!['lobby', 'selesai'].includes(session.phase) && !confirm('Ganti pilar? Peserta kembali ke ruang tunggu. Nilai yang sudah masuk tetap tersimpan.')) { e.target.value = session.pillar; return; }
     withBusy(e.target, () => move({ phase: 'lobby', pillar: e.target.value, questionIndex: 0 }));
   });
+  function go(phase) {
+    if (phase === 'selesai' && !confirm('Tutup sesi ini? PIN tidak bisa dipakai lagi dan sesi tidak bisa dibuka kembali.')) return;
+    withBusy(null, () => move({ phase, questionIndex: 0 }));
+  }
   $('#steps').addEventListener('click', (e) => {
     const step = e.target.closest('[data-phase]');
     if (!step || step.dataset.phase === session.phase) return;
-    if (step.dataset.phase === 'selesai' && !confirm('Tutup sesi ini? PIN tidak bisa dipakai lagi dan sesi tidak bisa dibuka kembali.')) return;
-    withBusy(null, () => move({ phase: step.dataset.phase, questionIndex: 0 }));
+    go(step.dataset.phase);
   });
+  $('#stage').addEventListener('click', (e) => { if (e.target.dataset.go) go(e.target.dataset.go); });
   $('#copy').addEventListener('click', () => withBusy(null, async () => {
     const url = new URL(`index.html?pin=${session.pin}`, location.href).href.replace(/#.*$/, '');
     await navigator.clipboard.writeText(url);
     toast('Tautan masuk disalin.');
   }));
 
-  const submitted = (phase) => scores.filter((s) => s.phase === phase && s.pillar === topicPillars(session.pillar)[0]);
-  const liveScores = () => scores.filter((s) => s.phase === 'live' && topicPillars(session.pillar).includes(s.pillar));
+  const liveScores = () => scores.filter((s) => topicPillars(session.pillar).includes(s.pillar));
   const current = () => getQuestions(session.pillar, 'live')[session.question_index];
-  const answersTo = (q) => scores.filter((s) => s.phase === 'live' && s.pillar === pillarOf(q.id) && s.answers[q.id]).map((s) => s.answers[q.id]);
-  const answeredCount = () => answersTo(current()).length;
+  const answersTo = (q) => scores.filter((s) => s.pillar === pillarOf(q.id) && s.answers[q.id]).map((s) => s.answers[q.id]);
 
   function paint() {
     const closed = session.phase === 'selesai';
@@ -218,7 +231,7 @@
     $('#add-bots').disabled = closed;
     paintAudio();
     const focused = document.activeElement?.dataset?.phase;
-    $('#steps').innerHTML = PHASES.map((p) => `<button type="button" class="step" data-phase="${p.id}" ${p.id === session.phase ? 'aria-current="step"' : ''} ${closed ? 'disabled' : ''}><strong>${p.label}</strong><span>${p.hint}</span></button>`).join('');
+    $('#steps').innerHTML = phasesOf(session).map((p) => `<button type="button" class="step" data-phase="${p.id}" ${p.id === session.phase ? 'aria-current="step"' : ''} ${closed ? 'disabled' : ''}><strong>${p.label}</strong><span>${p.hint}</span></button>`).join('');
     if (focused) $(`[data-phase="${focused}"]`).focus();
     paintPeople();
     paintMaterials();
@@ -256,42 +269,56 @@
     const { phase, pillar, question_index: index, question_state: state } = session;
     const question = current();
     const stage = $('#stage');
-    const answered = phase === 'live' ? answeredCount() : ['pre', 'post'].includes(phase) ? submitted(phase).length : 0;
     const key = JSON.stringify([session.id, phase, pillar, index, state, session.question_started_at]);
     if (key !== stageKey) {
       stageKey = key; stopTimer(); stopTimer = () => {};
       const text = {
-        lobby: ['Ruang tunggu', `Peserta membuka ${location.host || 'situs ini'} lalu memasukkan PIN. Mulai pre-test setelah semua masuk.`],
+        lobby: ['Ruang tunggu', `Peserta membuka ${location.host || 'situs ini'} lalu memasukkan PIN. Setelah semua masuk, mulai dari pre-test atau langsung ke materi.`],
         pre: ['Pre-test berjalan', 'Tunggu semua jawaban masuk sebelum pindah ke materi.'],
         materi: ['Paparan materi', 'Buka modul di panel Materi agar bisa diunduh peserta.'],
-        post: ['Post-test berjalan', `Soalnya sama dengan pre-test. ${isMix(pillar) ? 'Setelah semua selesai, tutup sesi.' : 'Setelah selesai, ganti pilar atau tutup sesi.'}`],
+        post: ['Post-test berjalan', 'Soalnya sama dengan pre-test.'],
+        remedial: ['Remedial berjalan', 'Hanya peserta di bawah target yang mendapat soal, khusus pilar yang perlu diulang. Nilai akhir memakai nilai tertinggi, dan nilai awal tetap tercatat.'],
         selesai: ['Sesi ditutup', 'Nilai tersimpan. Laporan lengkap ada di halaman Monitoring.'],
       }[phase];
       if (text) {
-        stage.innerHTML = `<h2 class="text-2xl font-bold">${text[0]}: ${getTopic(pillar).short}</h2><p class="muted mt-1">${text[1]}</p>${['pre', 'post'].includes(phase) ? '<p class="mt-5 text-5xl font-extrabold num" data-answered></p><p class="muted">jawaban masuk</p>' : ''}${phase === 'lobby' ? `<p class="muted mt-6">PIN sesi</p><p class="text-7xl md:text-8xl font-extrabold tracking-[.12em] num text-[color:var(--bi-900)]">${session.pin}</p>` : ''}${phase === 'selesai' ? '<a class="btn btn-primary mt-5" href="monitoring.html">Buka Monitoring</a>' : ''}`;
+        stage.innerHTML = `<h2 class="text-2xl font-bold">${text[0]}: ${getTopic(pillar).short}</h2><p class="muted mt-1">${text[1]}</p>${['pre', 'post', 'remedial'].includes(phase) ? '<p class="mt-5 text-5xl font-extrabold num" data-answered></p><p class="muted">jawaban masuk</p>' : ''}${phase === 'lobby' ? `<p class="muted mt-6">PIN sesi</p><p class="text-7xl md:text-8xl font-extrabold tracking-[.12em] num text-[color:var(--bi-900)]">${session.pin}</p>` : ''}${phase === 'selesai' ? '<a class="btn btn-primary mt-5" href="monitoring.html">Buka Monitoring</a>' : ''}${phase === 'selesai' && session.evaluation === 'live' ? '<div id="final" class="mt-8"></div>' : ''}`;
+        if ($('#final', stage)) paintFinal($('#final', stage));
       } else paintLive(stage, question, index, state);
+      if (['post', 'remedial'].includes(phase) || (phase === 'live' && state === 'leaderboard' && index === lastIndex())) {
+        stage.insertAdjacentHTML('beforeend', `<div class="mt-6 pt-5 border-t border-[color:var(--line)] flex flex-wrap items-center gap-3"><p class="font-semibold mr-auto" data-below></p>${phase === 'remedial' ? '' : '<button type="button" class="btn btn-primary" data-go="remedial">Buka remedial</button>'}<button type="button" class="btn btn-outline" data-go="selesai">Tutup sesi</button></div>`);
+      }
     }
     const slot = $('[data-answered]', stage);
-    if (slot) slot.textContent = `${answered} / ${participants.length}`;
+    if (slot) slot.textContent = `${progress.answered} / ${phase === 'remedial' ? progress.below : progress.participants}`;
+    const below = $('[data-below]', stage);
+    const count = phase === 'remedial' ? progress.still_below : progress.below;
+    if (below) below.textContent = count ? `${count} peserta ${phase === 'remedial' ? 'masih ' : ''}di bawah target ${session.target}.` : `Tidak ada nilai di bawah target ${session.target}.`;
+  }
+
+  const lastIndex = () => getQuestions(session.pillar, 'live').length - 1;
+  async function paintFinal(body) {
+    scores = (await withBusy(null, () => api.listScores(session.id, 'live'))) ?? scores;
+    const rows = buildBoard(liveScores(), participants.length ? participants : (participants = await api.listParticipants(session.id)));
+    if (rows.length) paintPodium(body, rows);
   }
 
   async function paintLive(stage, question, index, state) {
-    const last = getQuestions(session.pillar, 'live').length - 1;
+    const last = lastIndex();
     const startLabel = (i) => `Mulai soal ${i + 1}${isDouble(session.pillar, i) ? ' (poin ganda)' : ''}`;
     const labels = {
       idle: [startLabel(index), { questionState: 'open' }],
       open: ['Tutup dan tampilkan jawaban', { questionState: 'reveal' }],
       reveal: [index < last ? 'Tampilkan papan skor' : 'Tampilkan podium', { questionState: 'leaderboard' }],
-      leaderboard: index < last ? [startLabel(index + 1), { questionState: 'open', questionIndex: index + 1 }] : ['Lanjut ke post-test', { phase: 'post', questionIndex: 0 }],
+      leaderboard: index < last ? [startLabel(index + 1), { questionState: 'open', questionIndex: index + 1 }] : null,
     };
-    stage.innerHTML = `<div class="flex flex-wrap items-center gap-3"><p class="muted font-semibold">${getTopic(session.pillar).short}, soal ${index + 1} dari ${last + 1} ${isDouble(session.pillar, index) ? '<span class="badge">Poin ganda</span>' : ''}</p><p class="ml-auto muted" ${state === 'idle' ? 'hidden' : ''}><strong class="num text-[color:var(--ink)]" data-answered></strong> menjawab</p></div><div id="body" class="mt-4"></div><button type="button" class="btn btn-primary w-full mt-6">${labels[state][0]}</button>`;
+    stage.innerHTML = `<div class="flex flex-wrap items-center gap-3"><p class="muted font-semibold">${getTopic(session.pillar).short}, soal ${index + 1} dari ${last + 1} ${isDouble(session.pillar, index) ? '<span class="badge">Poin ganda</span>' : ''}</p><p class="ml-auto muted" ${state === 'idle' ? 'hidden' : ''}><strong class="num text-[color:var(--ink)]" data-answered></strong> menjawab</p></div><div id="body" class="mt-4"></div>${labels[state] ? `<button type="button" class="btn btn-primary w-full mt-6">${labels[state][0]}</button>` : ''}`;
     const body = $('#body', stage);
     const action = $('button.btn-primary', stage);
-    action.addEventListener('click', () => withBusy(action, () => move(labels[state][1])));
+    action?.addEventListener('click', () => withBusy(action, () => move(labels[state][1])));
 
-    if (state === 'idle') { body.innerHTML = '<h2 class="text-2xl font-bold">Kuis live siap dimulai</h2><p class="muted mt-1">Peserta punya 20 detik per soal. Jawaban benar yang lebih cepat mendapat poin lebih besar, dan soal terakhir bernilai ganda. Soal menutup sendiri saat semua sudah menjawab.</p>'; return; }
+    if (state === 'idle') { body.innerHTML = '<h2 class="text-2xl font-bold">Kuis live siap dimulai</h2><p class="muted mt-1">Peserta punya 20 detik per soal. Jawaban benar yang lebih cepat mendapat poin lebih besar, dan soal terakhir bernilai ganda. Nilai post dihitung dari jumlah jawaban benar, bukan dari kecepatan. Soal menutup sendiri saat semua sudah menjawab.</p>'; return; }
     if (state === 'leaderboard') {
-      scores = (await withBusy(null, () => api.listScores(session.id))) ?? scores;
+      scores = (await withBusy(null, () => api.listScores(session.id, 'live'))) ?? scores;
       const rows = buildBoard(liveScores(), participants, question.id);
       if (!rows.length) { body.innerHTML = '<h2 class="text-2xl font-bold">Papan skor</h2><p class="muted mt-2">Belum ada jawaban yang masuk.</p>'; return; }
       if (index === last) { paintPodium(body, rows); return; }
@@ -301,7 +328,7 @@
     body.innerHTML = `<div id="clock" class="flex items-center gap-3 mb-4" ${state === 'open' ? '' : 'hidden'}><div class="timer-track flex-1"><div class="timer-fill"></div></div><strong class="num text-4xl w-14 text-right"></strong></div><h2 class="text-3xl md:text-4xl font-bold">${esc(question.text)}</h2><div id="options" class="grid gap-3 sm:grid-cols-2 mt-5"></div><p id="explain" class="mt-4 text-lg"></p>`;
     if (state === 'reveal') {
       // Jawaban terakhir bisa masuk tepat sebelum soal ditutup, jadi skor dibaca ulang.
-      const fresh = await withBusy(null, () => Promise.all([api.getKey(question.id), api.listScores(session.id)]));
+      const fresh = await withBusy(null, () => Promise.all([api.getKey(question.id), api.listScores(session.id, 'live')]));
       if (fresh) [answerKey, scores] = fresh;
       if (!answerKey || !$('#options')) return;
       const counts = [0, 0, 0, 0];
@@ -336,10 +363,8 @@
   }
 
   function paintPodium(body, rows) {
-    const place = (r, height, at) => (r ? `<div><div class="podium-person" style="--at:${at}s">${avatarSvg(r.avatar, 84)}<p class="font-extrabold text-lg mt-1">${esc(r.nickname)}</p><p class="num">${formatNumber(r.points, 0)} poin</p></div><div class="podium-block" style="--h:${height}rem;--at:${at}s">${r.rank}</div></div>` : '<div></div>');
-    const petals = Array.from({ length: 28 }, (_, i) => `<i class="petal" style="--x:${(i * 37) % 100}%;--dx:${(i % 5) * 1.5 - 3}rem;--d:${3 + (i % 4) * 0.6}s;--at:${2 + (i % 7) * 0.3}s;--c:${['#4f90cc', '#ffe08a', '#dce9f5', '#0a4f8a'][i % 4]}"></i>`).join('');
-    body.innerHTML = `<h2 class="text-3xl font-extrabold text-center">Podium ${getTopic(session.pillar).short}</h2><div class="podium mt-4">${place(rows[1], 6, 0.9)}${place(rows[0], 9, 1.8)}${place(rows[2], 4, 0)}${petals}</div>
-      ${rows.length > 3 ? `<ol start="4" class="mt-5 grid sm:grid-cols-2 gap-x-8">${rows.slice(3, 9).map((r) => `<li class="flex items-center gap-2 py-1"><span class="num w-6">${r.rank}</span>${avatarSvg(r.avatar, 30)}<span class="font-semibold">${esc(r.nickname)}</span><span class="num ml-auto">${formatNumber(r.points, 0)}</span></li>`).join('')}</ol>` : ''}`;
+    body.innerHTML = `<h2 class="text-3xl font-extrabold text-center">Podium ${getTopic(session.pillar).short}</h2><div class="mt-4">${podiumHtml(rows)}</div>
+      ${rows.length > 5 ? `<ol start="6" class="mt-5 grid sm:grid-cols-2 gap-x-8">${rows.slice(5, 10).map((r) => `<li class="flex items-center gap-2 py-1"><span class="num w-6">${r.rank}</span>${avatarSvg(r.avatar, 30)}<span class="font-semibold">${esc(r.nickname)}</span><span class="num ml-auto">${formatNumber(r.points, 0)}</span></li>`).join('')}</ol>` : ''}`;
     sound.play('podium');
   }
 

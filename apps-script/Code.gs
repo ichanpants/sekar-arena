@@ -77,13 +77,13 @@ function webhookSummary_(body) {
   var user = getUser_(String(body.access_token || ''));
   if (!user || (user.app_metadata || {}).sekar_role !== 'host') return { ok: false, error: 'TIDAK_BERWENANG' };
 
-  var session = supabase_('get', '/rest/v1/sessions?select=id,title,phase,created_at&id=eq.' + sessionId + '&host_id=eq.' + user.id)[0];
+  var session = supabase_('get', '/rest/v1/sessions?select=id,title,phase,created_at,evaluation,target&id=eq.' + sessionId + '&host_id=eq.' + user.id)[0];
   if (!session) return { ok: false, error: 'SESI_TIDAK_DITEMUKAN' };
 
   var webhook = prop_('POWER_AUTOMATE_URL');
   if (!webhook) return { ok: false, error: 'WEBHOOK_KOSONG' };
 
-  var fields = 'pillar,n_pre,n_post,n_paired,n_live,avg_pre,avg_post,avg_gain,n_gain,avg_live';
+  var fields = 'pillar,n_pre,n_post,n_paired,n_live,avg_pre,avg_post,avg_gain,n_gain,avg_live,n_remedial,avg_final,n_passed';
   var pillars = supabase_('get', '/rest/v1/pillar_summaries?select=' + fields + '&session_id=eq.' + sessionId);
   // Batas 1000 baris PostgREST jauh di atas ukuran satu sesi edukasi.
   var participants = supabase_('get', '/rest/v1/participants?select=id&session_id=eq.' + sessionId).length;
@@ -93,7 +93,7 @@ function webhookSummary_(body) {
     contentType: 'application/json',
     muteHttpExceptions: true,
     payload: JSON.stringify({
-      app: 'SEKAR Arena', schema_version: 1, mode: 'webhook_summary',
+      app: 'SEKAR Arena', schema_version: 2, mode: 'webhook_summary',
       sent_at: new Date().toISOString(), session: session, participants: participants, pillars: pillars
     })
   });

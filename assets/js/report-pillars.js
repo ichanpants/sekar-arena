@@ -1,7 +1,7 @@
 // SEKAR Arena: rekap per pilar, CSV, manifest, dan grafik.
 // Tiap pilar selalu dihitung dan diekspor terpisah. Tidak ada skor gabungan.
 
-import { APP, PILLARS, getPillar } from './data-modules.js';
+import { APP, EVALUATIONS, PILLARS, getPillar } from './data-modules.js';
 
 const round = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null : Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d);
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
@@ -20,9 +20,9 @@ export function buildRows(pillarId, participants, scores) {
     byParticipant.get(s.participant_id)[s.phase] = s;
   }
   return participants.filter((p) => byParticipant.has(p.id)).map((p) => {
-    const { pre, post, live } = byParticipant.get(p.id);
+    const { pre, post, live, remedial } = byParticipant.get(p.id);
     const norm = (s) => (s ? normalize(s.raw_score, s.max_score) : null);
-    const [preN, postN] = [norm(pre), norm(post)];
+    const [preN, postN, againN] = [norm(pre), norm(post), norm(remedial)];
     return {
       nickname: p.nickname,
       segment: p.segment,
@@ -33,6 +33,9 @@ export function buildRows(pillarId, participants, scores) {
       postRaw: post?.raw_score ?? null,
       post: postN,
       gain: preN === null || postN === null ? null : round(postN - preN),
+      remedial: againN,
+      // Nilai akhir = tertinggi antara post dan remedial. Nilai post awal tidak pernah ditimpa.
+      final: postN === null ? againN : Math.max(postN, againN ?? 0),
       livePoints: live?.raw_score ?? null,
       live: norm(live),
       bestStreak: live?.best_streak ?? null,
@@ -47,7 +50,7 @@ export const scaleOf = (rows) => ({
 });
 
 /** Rekap satu pilar. Rumusnya sama dengan trigger refresh_pillar_summary di schema.sql. */
-export function summarize(pillarId, rows) {
+export function summarize(pillarId, rows, target) {
   const pick = (key, list = rows) => list.map((r) => r[key]).filter((v) => v !== null);
   const paired = rows.filter((r) => r.gain !== null);
   const pairedPre = mean(pick('pre', paired));
@@ -63,6 +66,9 @@ export function summarize(pillarId, rows) {
     avg_gain: round(gain),
     n_gain: gain === null || pairedPre >= 100 ? null : round(gain / (100 - pairedPre), 2),
     avg_live: round(mean(pick('live'))),
+    n_remedial: pick('remedial').length,
+    avg_final: round(mean(pick('final'))),
+    n_passed: pick('final').filter((v) => v >= target).length,
   };
 }
 
@@ -74,9 +80,12 @@ const COLUMNS = [
   ['Segmen', (r) => r.segment],
   ['Pre-test (mentah)', (r) => r.preRaw],
   ['Pre-test (0-100)', (r) => r.pre],
-  ['Post-test (mentah)', (r) => r.postRaw],
-  ['Post-test (0-100)', (r) => r.post],
+  ['Post (mentah)', (r) => r.postRaw],
+  ['Post (0-100)', (r) => r.post],
   ['Gain', (r) => r.gain],
+  ['Remedial (0-100)', (r) => r.remedial],
+  ['Nilai akhir (0-100)', (r) => r.final],
+  ['Status target', (r, i, target) => (r.final === null ? null : r.final >= target ? 'Tercapai' : 'Di bawah target')],
   ['Kuis live (poin)', (r) => r.livePoints],
   ['Kuis live (0-100)', (r) => r.live],
   ['Streak terbaik', (r) => r.bestStreak],
@@ -104,9 +113,10 @@ export function buildPillarCsv(pillarId, session, rows, summary, format = CSV_FO
     ['Sesi', session.title, 'PIN', `PIN ${session.pin}`],
     ['Skala mentah pre/post', scaleOf(rows).test, 'Skala poin live', scaleOf(rows).live],
     ['Rata-rata pre', summary.avg_pre, 'Rata-rata post', summary.avg_post, 'Rata-rata gain', summary.avg_gain, 'Peserta berpasangan', summary.n_paired],
+    ['Sumber nilai post', EVALUATIONS[session.evaluation], 'Target nilai', session.target, 'Rata-rata nilai akhir', summary.avg_final, 'Ikut remedial', summary.n_remedial, 'Mencapai target', summary.n_passed],
     [],
   ];
-  const body = rows.map((r, i) => COLUMNS.map(([, get]) => get(r, i)));
+  const body = rows.map((r, i) => COLUMNS.map(([, get]) => get(r, i, session.target)));
   return {
     headerLine: header.length + 1,
     text: '\uFEFF' + [...header, COLUMNS.map(([name]) => name), ...body].map(line).join('\r\n') + '\r\n',
@@ -123,15 +133,15 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g
 /** CSV + manifest satu pilar. Mengembalikan [{ name, text }]. */
 export async function buildPillarPack(pillarId, { session, participants, scores }, format = CSV_FORMATS.semicolon) {
   const rows = buildRows(pillarId, participants, scores);
-  const summary = summarize(pillarId, rows);
+  const summary = summarize(pillarId, rows, session.target);
   const csv = buildPillarCsv(pillarId, session, rows, summary, format);
   const base = `sekar-arena_${slug(session.title)}_${pillarId}`;
   const manifest = {
     app: APP.name,
     tagline: APP.tagline,
-    schema_version: 1,
+    schema_version: 2,
     generated_at: new Date().toISOString(),
-    session: { id: session.id, title: session.title, created_at: session.created_at },
+    session: { id: session.id, title: session.title, created_at: session.created_at, evaluation: session.evaluation, target: session.target },
     pillar: { id: pillarId, name: getPillar(pillarId).name },
     scale: { test_raw_max: scaleOf(rows).test, live_points_max: scaleOf(rows).live, normalized: '0-100' },
     summary,
@@ -206,7 +216,7 @@ export function renderPrePostChart(container, summaries) {
     const hit = el('rect', { x: left + band * i, y: top, width: band, height: plotH, fill: 'transparent' });
     hit.addEventListener('pointerenter', () => {
       const title = Object.assign(document.createElement('strong'), { textContent: p.name });
-      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
+      const lines = [`Pre ${formatNumber(s?.avg_pre)} (n ${s?.n_pre ?? 0})`, `Post ${formatNumber(s?.avg_post)} (n ${s?.n_post ?? 0})`, `Nilai akhir ${formatNumber(s?.avg_final)}`, `Gain ${formatGain(s?.avg_gain)} (n ${s?.n_paired ?? 0})`]
         .map((textContent) => Object.assign(document.createElement('div'), { textContent }));
       tip.replaceChildren(title, ...lines);
       tip.hidden = false;

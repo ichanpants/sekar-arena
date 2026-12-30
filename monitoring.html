@@ -41,8 +41,8 @@
     <div id="data" hidden>
       <p id="meta" class="mt-5 muted"></p>
       <section class="card p-6 mt-4">
-        <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1"><h2 class="text-xl font-bold mr-auto">Rata-rata pre-test dan post-test</h2>
-          <p class="text-sm"><span class="legend-key" style="background:var(--bi-400)"></span>Pre-test <span class="legend-key ml-4" style="background:var(--bi-900)"></span>Post-test</p></div>
+        <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1"><h2 class="text-xl font-bold mr-auto">Rata-rata nilai pre dan post</h2>
+          <p class="text-sm"><span class="legend-key" style="background:var(--bi-400)"></span>Pre <span class="legend-key ml-4" style="background:var(--bi-900)"></span>Post</p></div>
         <p class="muted text-sm">Skala 0 sampai 100 per pilar.</p>
         <div id="chart" class="chart mt-4"></div>
       </section>
@@ -51,13 +51,14 @@
         <div class="flex flex-wrap items-end gap-4"><h2 class="text-xl font-bold mr-auto">Rekap lima pilar</h2>
           <div class="flex flex-wrap items-end gap-3 no-print"><label class="field">Pemisah CSV<select id="format"></select></label>
           <button id="pack" type="button" class="btn btn-primary">Unduh semua (ZIP)</button><button id="print" type="button" class="btn btn-outline">Cetak</button></div></div>
-        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Pilar</th><th class="r">Skala mentah</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Gain ternorm.</th><th class="r">Kuis live</th><th class="r">n pre/post/gain</th><th class="no-print"><span class="sr-only">Unduh</span></th></tr></thead><tbody id="summary"></tbody></table></div>
+        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Pilar</th><th class="r">Skala mentah</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Gain ternorm.</th><th class="r">Nilai akhir</th><th class="r">Capai target</th><th class="r">n pre/post/gain</th><th class="no-print"><span class="sr-only">Unduh</span></th></tr></thead><tbody id="summary"></tbody></table></div>
         <p class="muted text-sm mt-3">Gain dihitung hanya dari peserta yang mengerjakan pre-test dan post-test, sehingga bisa berbeda dari selisih kedua rata-rata. Gain ternormalisasi adalah bagian dari ruang peningkatan yang tercapai (0 sampai 1).</p>
+        <p class="muted text-sm mt-2">Nilai post berasal dari kuis live atau post-test, sesuai pilihan host, dan dihitung dari jumlah jawaban benar. Nilai akhir memakai nilai tertinggi antara post dan remedial. Gain selalu memakai nilai post sebelum remedial.</p>
       </section>
 
       <section class="card p-6 mt-6">
         <div class="flex flex-wrap items-end gap-4"><h2 class="text-xl font-bold mr-auto">Nilai peserta</h2><label class="field no-print">Pilar<select id="pillar"></select></label></div>
-        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Nama</th><th>Segmen</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Poin live</th><th class="r">Streak terbaik</th></tr></thead><tbody id="rows"></tbody></table></div>
+        <div class="table-wrap mt-4"><table class="table"><thead><tr><th>Nama</th><th>Segmen</th><th class="r">Pre</th><th class="r">Post</th><th class="r">Gain</th><th class="r">Remedial</th><th class="r">Nilai akhir</th><th class="r">Poin live</th><th class="r">Streak terbaik</th></tr></thead><tbody id="rows"></tbody></table></div>
       </section>
     </div>
 
@@ -70,7 +71,7 @@
 </main>
 <footer class="footer"><div>SEKAR Arena, KPwBI Jember. Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi &amp; Nilai Aktual.</div></footer>
 <script type="module">
-  import { PHASES, PILLARS, getTopic, isMix, testMax } from './assets/js/data-modules.js';
+  import { EVALUATIONS, PHASES, PILLARS, getTopic, isMix, testMax } from './assets/js/data-modules.js';
   import { checkEmbedUrl, exportPack, mountEmbed } from './assets/js/m365-bridge.js';
   import { CSV_FORMATS, buildPillarPack, buildRows, formatGain, formatNumber, renderPrePostChart, saveFile } from './assets/js/report-pillars.js';
   import { avatarSvg } from './assets/js/avatars.js';
@@ -100,15 +101,20 @@
     if (sessions.length) await refresh();
   }
 
-  async function refresh() {
+  async function refresh(force) {
     clearTimeout(timer);
     const id = $('#session').value;
     try {
-      const [session, participants, scores, sums] = await Promise.all([api.getSession(id), api.listParticipants(id), api.listScores(id), api.listSummaries(id)]);
+      const [session, progress, sums] = await Promise.all([api.getSession(id), api.getProgress(id), api.listSummaries(id)]);
       if (id !== $('#session').value) return;
-      const next = JSON.stringify([session, participants, scores]);
-      if (next !== refresh.last) {
+      const next = JSON.stringify([session, progress.participants, sums]);
+      // Rekap dicek tiap beberapa detik, tetapi nilai ratusan peserta paling sering 20 detik sekali.
+      const due = force === true || isDemo || data?.session.id !== id || Date.now() - refresh.at > 20000;
+      if (next !== refresh.last && due) {
+        const [participants, scores] = await Promise.all([api.listParticipants(id), api.listScores(id)]);
+        if (id !== $('#session').value) return;
         refresh.last = next;
+        refresh.at = Date.now();
         data = { session, participants, scores };
         summaries = sums.map((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, /^(avg|n)_/.test(k) && v !== null ? Number(v) : v])));
         paint();
@@ -119,31 +125,31 @@
 
   function paint() {
     const { session, participants } = data;
-    const meta = `${session.title}, ${new Date(session.created_at).toLocaleDateString('id-ID', { dateStyle: 'long' })}. ${participants.length} peserta. Topik: ${getTopic(session.pillar).name}. Tahap: ${PHASES.find((p) => p.id === session.phase).label}.`;
+    const meta = `${session.title}, ${new Date(session.created_at).toLocaleDateString('id-ID', { dateStyle: 'long' })}. ${participants.length} peserta. Topik: ${getTopic(session.pillar).name}. Nilai post dari: ${EVALUATIONS[session.evaluation]}. Target: ${session.target}. Tahap: ${PHASES.find((p) => p.id === session.phase).label}.`;
     $('#meta').textContent = meta;
     $('#print-meta').textContent = meta;
     renderPrePostChart($('#chart'), summaries);
     $('#summary').innerHTML = PILLARS.map((p) => {
       const s = summaries.find((x) => x.pillar === p.id) ?? {};
-      return `<tr><td><strong>${p.short}</strong></td><td class="r">0–${testMax(p.id, isMix(session.pillar) ? session.pillar : p.id)}</td><td class="r">${formatNumber(s.avg_pre)}</td><td class="r">${formatNumber(s.avg_post)}</td><td class="r font-bold">${formatGain(s.avg_gain)}</td><td class="r">${formatNumber(s.n_gain, 2)}</td><td class="r">${formatNumber(s.avg_live)}</td><td class="r">${s.n_pre ?? 0} / ${s.n_post ?? 0} / ${s.n_paired ?? 0}</td><td class="r no-print"><button type="button" class="btn btn-outline btn-small whitespace-nowrap" data-export="${p.id}" aria-label="Unduh CSV dan manifest ${p.short}">Unduh</button></td></tr>`;
+      return `<tr><td><strong>${p.short}</strong></td><td class="r">0–${testMax(p.id, isMix(session.pillar) ? session.pillar : p.id)}</td><td class="r">${formatNumber(s.avg_pre)}</td><td class="r">${formatNumber(s.avg_post)}</td><td class="r font-bold">${formatGain(s.avg_gain)}</td><td class="r">${formatNumber(s.n_gain, 2)}</td><td class="r font-bold">${formatNumber(s.avg_final)}</td><td class="r">${s.n_post ? `${s.n_passed} dari ${s.n_post}` : '–'}</td><td class="r">${s.n_pre ?? 0} / ${s.n_post ?? 0} / ${s.n_paired ?? 0}</td><td class="r no-print"><button type="button" class="btn btn-outline btn-small whitespace-nowrap" data-export="${p.id}" aria-label="Unduh CSV dan manifest ${p.short}">Unduh</button></td></tr>`;
     }).join('');
     paintRows();
   }
   function paintRows() {
     const faces = new Map(data.participants.map((p) => [p.nickname, p.avatar]));
     const rows = buildRows($('#pillar').value, data.participants, data.scores);
-    $('#rows').innerHTML = rows.length ? rows.map((r) => `<tr><td>${avatarSvg(faces.get(r.nickname), 28)} ${esc(r.nickname)}</td><td>${esc(r.segment)}</td><td class="r">${formatNumber(r.pre)}</td><td class="r">${formatNumber(r.post)}</td><td class="r font-bold">${formatGain(r.gain)}</td><td class="r">${formatNumber(r.livePoints, 0)}</td><td class="r">${r.bestStreak ?? '–'}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">Belum ada nilai untuk pilar ini.</td></tr>';
+    $('#rows').innerHTML = rows.length ? rows.map((r) => `<tr><td>${avatarSvg(faces.get(r.nickname), 28)} ${esc(r.nickname)}</td><td>${esc(r.segment)}</td><td class="r">${formatNumber(r.pre)}</td><td class="r">${formatNumber(r.post)}</td><td class="r font-bold">${formatGain(r.gain)}</td><td class="r">${formatNumber(r.remedial)}</td><td class="r font-bold">${formatNumber(r.final)}</td><td class="r">${formatNumber(r.livePoints, 0)}</td><td class="r">${r.bestStreak ?? '–'}</td></tr>`).join('') : '<tr><td colspan="9" class="muted">Belum ada nilai untuk pilar ini.</td></tr>';
   }
 
-  $('#session').addEventListener('change', refresh);
+  $('#session').addEventListener('change', () => refresh());
   $('#pillar').addEventListener('change', paintRows);
   $('#print').addEventListener('click', () => print());
   $('#example').addEventListener('click', (e) => withBusy(e.target, async () => loadSessions((await api.seedExample()).id)));
   $('#summary').addEventListener('click', (e) => {
     const id = e.target.dataset.export;
-    if (id) withBusy(e.target, async () => { for (const f of await buildPillarPack(id, data, format())) saveFile(f.name, f.text, 'text/plain'); });
+    if (id) withBusy(e.target, async () => { await refresh(true); for (const f of await buildPillarPack(id, data, format())) saveFile(f.name, f.text, 'text/plain'); });
   });
-  $('#pack').addEventListener('click', (e) => withBusy(e.target, async () => { const pack = await exportPack(data, format()); saveFile(pack.name, pack.blob); }));
+  $('#pack').addEventListener('click', (e) => withBusy(e.target, async () => { await refresh(true); const pack = await exportPack(data, format()); saveFile(pack.name, pack.blob); }));
   let resizeTimer;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => data && renderPrePostChart($('#chart'), summaries), 150); });
 

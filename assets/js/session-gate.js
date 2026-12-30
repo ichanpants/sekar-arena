@@ -85,6 +85,7 @@ export function watchState(ticket, { onState, onError, interval = isDemo ? 700 :
   let stopped = false;
   let timer;
   let offset = null;
+  let live = true;
   const now = () => Date.now() + (offset ?? 0);
   const poll = async () => {
     clearTimeout(timer);
@@ -95,14 +96,16 @@ export function watchState(ticket, { onState, onError, interval = isDemo ? 700 :
       const received = Date.now();
       const sample = new Date(state.server_now).getTime() - (sent + received) / 2;
       offset = offset === null ? sample : offset * 0.8 + sample * 0.2;
+      live = state.session.phase === 'live';
       if (!stopped) onState(state, now);
     } catch (error) {
       if (!error.code) console.error(error);
       if (error.code === 'TOKEN_TIDAK_VALID') stopped = true;
       onError?.(error);
     }
+    // Di luar kuis live jedanya lebih panjang, untuk menghemat kuota data.
     // Jeda sedikit diacak agar ratusan ponsel tidak meminta data di detik yang sama.
-    if (!stopped) timer = setTimeout(poll, (document.hidden ? 4 : 1) * interval * (0.85 + Math.random() * 0.3));
+    if (!stopped) timer = setTimeout(poll, (document.hidden ? 4 : live || isDemo ? 1 : 2.5) * interval * (0.85 + Math.random() * 0.3));
   };
   const onVisible = () => { if (!document.hidden && !stopped) poll(); };
   document.addEventListener('visibilitychange', onVisible);

@@ -66,7 +66,7 @@ export async function exportPack(dataset, format) {
     text: JSON.stringify({
       app: APP.name,
       tagline: APP.tagline,
-      schema_version: 1,
+      schema_version: 2,
       mode: 'export_pack',
       generated_at: new Date().toISOString(),
       session: { id: dataset.session.id, title: dataset.session.title },
@@ -83,9 +83,9 @@ export async function exportPack(dataset, format) {
 export function buildSummaryPayload(session, participantCount, summaries) {
   return {
     app: APP.name,
-    schema_version: 1,
+    schema_version: 2,
     mode: 'webhook_summary',
-    session: { id: session.id, title: session.title, phase: session.phase, created_at: session.created_at },
+    session: { id: session.id, title: session.title, phase: session.phase, created_at: session.created_at, evaluation: session.evaluation, target: session.target },
     participants: participantCount,
     pillars: PILLARS.map(({ id }) => {
       const s = summaries.find((x) => x.pillar === id);
@@ -93,6 +93,7 @@ export function buildSummaryPayload(session, participantCount, summaries) {
       return {
         pillar: id, n_pre: s?.n_pre ?? 0, n_post: s?.n_post ?? 0, n_paired: s?.n_paired ?? 0, n_live: s?.n_live ?? 0,
         avg_pre: num(s?.avg_pre), avg_post: num(s?.avg_post), avg_gain: num(s?.avg_gain), n_gain: num(s?.n_gain), avg_live: num(s?.avg_live),
+        n_remedial: s?.n_remedial ?? 0, avg_final: num(s?.avg_final), n_passed: s?.n_passed ?? 0,
       };
     }),
   };

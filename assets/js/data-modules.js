@@ -169,6 +169,9 @@ export function getQuestions(topic, kind) {
   if (!mix) return QUESTIONS[topic]?.[kind] ?? [];
   return Array.from({ length: mix.perPillar }, (_, i) => PILLAR_IDS.map((p) => QUESTIONS[p][kind][i])).flat();
 }
+/** Remedial memakai bank soal yang belum dibahas: kebalikan dari penilaian akhirnya. */
+export const testKind = (phase, evaluation) => (phase === 'remedial' && evaluation === 'post' ? 'live' : 'test');
+export const findQuestion = (id) => Object.values(QUESTIONS[pillarOf(id)]).flat().find((q) => q.id === id);
 export const testMax = (pillar, topic = pillar) =>
   getPillar(pillar).weight * getQuestions(topic, 'test').filter((x) => pillarOf(x.id) === pillar).length;
 
@@ -238,14 +241,19 @@ export const MATERIALS = [
   { key: 'siapik-lembar', pillar: 'siapik', title: 'Lembar Kerja Catatan Harian' },
 ];
 
+/** Tahap sesi. Kuis live dan post-test saling menggantikan, dipilih saat sesi dibuat. */
 export const PHASES = [
   { id: 'lobby', label: 'Ruang tunggu', hint: 'Peserta bergabung dengan PIN.' },
-  { id: 'pre', label: 'Pre-test', hint: 'Ukur pemahaman awal.' },
+  { id: 'pre', label: 'Pre-test', hint: 'Opsional. Ukur pemahaman awal.' },
   { id: 'materi', label: 'Materi', hint: 'Paparan dan unduhan materi.' },
-  { id: 'live', label: 'Kuis live', hint: 'Soal cepat dengan papan skor.' },
+  { id: 'live', label: 'Kuis live', hint: 'Hasilnya menjadi nilai post.' },
   { id: 'post', label: 'Post-test', hint: 'Soal sama dengan pre-test.' },
+  { id: 'remedial', label: 'Remedial', hint: 'Opsional. Bagi yang di bawah target.' },
   { id: 'selesai', label: 'Selesai', hint: 'Sesi ditutup.' },
 ];
+
+export const phasesOf = (session) => PHASES.filter((p) => !['live', 'post'].includes(p.id) || p.id === session.evaluation);
+export const EVALUATIONS = { live: 'Kuis live', post: 'Post-test' };
 
 export const SEGMENTS = ['Umum', 'Pelajar/Mahasiswa', 'UMKM'];
 

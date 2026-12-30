@@ -1,6 +1,8 @@
 // SEKAR Arena: aturan skor (fungsi murni) dan komponen tampilan soal.
 // Rumus di bagian pertama harus sama dengan supabase/schema.sql.
 
+import { avatarSvg } from './avatars.js';
+import { esc } from './session-gate.js';
 import { LIVE, getQuestions, pillarOf } from './data-modules.js';
 
 export const START_DELAY_MS = 3000; // jeda "bersiap" agar semua ponsel sempat menerima soal
@@ -152,6 +154,21 @@ export function startTimer({ startedAt, limitS = LIVE.timeLimit, now, onTick }) 
 /** Panah naik/turun peringkat. */
 export const moveLabel = (move) => (!move ? '' : `<span class="move ${move > 0 ? 'move-up' : ''}">${move > 0 ? '▲ naik' : '▼ turun'} ${Math.abs(move)}</span>`);
 
+/** Podium lima besar. Dibuka bertahap dari peringkat 5 ke peringkat 1, `at` dalam detik. */
+export const PODIUM_REVEALS = [4.4, 3, 1.9, 0.9, 0];
+export function podiumHtml(rows, { compact = false } = {}) {
+  const heights = compact ? [6.5, 5, 3.8, 2.6, 2] : [10, 7.5, 5.5, 3.8, 2.8];
+  const place = (i) => {
+    const r = rows[i];
+    if (!r) return '<div></div>';
+    const vars = `--h:${heights[i]}rem;--at:${PODIUM_REVEALS[i]}s`;
+    const size = compact ? (i ? 40 : 52) : [104, 84, 76, 60, 60][i];
+    return `<div class="podium-${i + 1}" style="${vars}"><div class="podium-person">${i === 0 ? '<span class="podium-crown" aria-hidden="true"></span>' : ''}${avatarSvg(r.avatar, size)}<p class="podium-name">${esc(r.nickname)}</p><p class="num podium-points">${r.points.toLocaleString('id-ID')}</p></div><div class="podium-block"><span class="sr-only">Peringkat </span>${r.rank}</div></div>`;
+  };
+  const petals = Array.from({ length: 28 }, (_, i) => `<i class="petal" style="--x:${(i * 37) % 100}%;--dx:${(i % 5) * 1.5 - 3}rem;--d:${3 + (i % 4) * 0.6}s;--fall:${PODIUM_REVEALS[0] + (i % 7) * 0.3}s;--c:${['#4f90cc', '#ffe08a', '#dce9f5', '#0a4f8a'][i % 4]}"></i>`).join('');
+  return `<div class="podium ${compact ? 'podium-compact' : ''}">${[3, 1, 0, 2, 4].map(place).join('')}${petals}</div>`;
+}
+
 // ---------------------------------------------------------------- suara
 
 /** Efek suara pendek dari Web Audio, tanpa berkas. Hanya dipakai di layar host. */
@@ -175,7 +192,7 @@ export function createSound() {
     tick: [[880, 0, 0.06]],
     over: [[196, 0, 0.7]],
     reveal: [[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.35]],
-    podium: [[392, 0, 0.3], [523, 0.9, 0.3], [659, 1.8, 0.25], [784, 1.95, 0.25], [1047, 2.1, 0.9]],
+    podium: [[330, 0, 0.3], [392, 0.9, 0.3], [440, 1.9, 0.3], [523, 3, 0.3], [659, 4.4, 0.25], [784, 4.55, 0.25], [1047, 4.7, 0.9]],
   };
   return {
     enabled: true,

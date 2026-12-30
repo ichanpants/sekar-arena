@@ -2,14 +2,14 @@
 
 **Sentra Edukasi Keuangan digitAl dan Rupiah — Akses Responsif Edukasi & Nilai Aktual**
 
-Aplikasi web untuk edukasi publik dan UMKM KPwBI Jember. Peserta masuk dengan PIN, mengerjakan pre-test, mengikuti kuis live, mengunduh materi yang dibuka host, lalu mengerjakan post-test. Nilai lima pilar (EKD, PeKA, CBP, Kebanksentralan, SIAPIK) dicatat dan dilaporkan terpisah.
+Aplikasi web untuk edukasi publik dan UMKM KPwBI Jember. Peserta masuk dengan PIN, mengerjakan pre-test bila ada, mengunduh materi yang dibuka host, lalu dinilai lewat kuis live atau post-test. Nilai lima pilar (EKD, PeKA, CBP, Kebanksentralan, SIAPIK) dicatat dan dilaporkan terpisah.
 
 ## Halaman
 
 | Halaman | Untuk | Isi |
 |---|---|---|
 | `index.html` | Peserta | Masuk dengan PIN dan nama tampilan |
-| `arena.html` | Peserta | Pre-test, kuis live, post-test, papan skor |
+| `arena.html` | Peserta | Pre-test, kuis live atau post-test, remedial, papan skor, podium |
 | `belajar.html` | Peserta | Ringkasan pilar dan unduhan modul |
 | `siapik.html` | UMKM | Panduan dan latihan pencatatan keuangan |
 | `host.html` | Host | Fase, pilar, buka/tutup materi, TTL, sinkronisasi |
@@ -62,12 +62,17 @@ Host memilih format tes saat membuat sesi. Format gabungan memakai satu tes untu
 Gabungan 10 soal hanya memuat 2 soal per pilar, jadi nilai per orang cukup kasar (0, 50, atau 100). Pakai 15 soal bila hasil per pilar penting.
 
 - **Nilai 0–100** = nilai mentah / skala maksimal × 100.
+- **Nilai post** berasal dari satu sumber yang dipilih saat sesi dibuat: kuis live atau post-test. Kuis live menggantikan post-test. Nilainya dihitung dari jumlah jawaban benar, bukan dari poin kecepatan, dan soal yang tidak dijawab bernilai nol.
+- **Pre-test** opsional. Tanpa pre-test, gain tidak dihitung.
+- **Remedial** opsional, sekali per peserta, hanya untuk pilar yang nilainya di bawah target sesi. Soalnya dari bank soal yang belum dibahas di sesi itu.
+- **Nilai akhir** = nilai tertinggi antara post dan remedial. Nilai post awal tidak ditimpa dan tetap tampil di laporan. Nilai tidak bisa diubah manual oleh host.
+- **Gain dengan kuis live** membandingkan soal yang berbeda (bank tes dan bank live), jadi kurang setara dibanding post-test yang soalnya sama dengan pre-test.
 - **Gain** = post − pre, hanya untuk peserta yang mengerjakan keduanya.
 - **Gain ternormalisasi** = rata-rata gain / (100 − rata-rata pre).
 - **Kuis live:** jawaban benar bernilai 500–1.000 sesuai kecepatan, ditambah bonus streak 100–400. Soal terakhir bernilai ganda. Papan skor menjumlahkan poin permainan, dan poin ini tidak masuk ke gain.
 
 ## Mekanik kuis live
-Terinspirasi alur kuis di layar besar: lobi dengan karakter dan musik, hitung mundur, ubin jawaban bersimbol (kawung, daun, ombak, bintang) yang sama di layar host dan ponsel, grafik jumlah pemilih, naik-turun peringkat, soal akhir berpoin ganda, dan podium. Soal tertutup sendiri saat semua sudah menjawab atau waktu habis. Musik, efek suara, dan karakter dibuat khusus dalam kode, tanpa berkas pihak lain.
+Terinspirasi alur kuis di layar besar: lobi dengan karakter dan musik, hitung mundur, ubin jawaban bersimbol (kawung, daun, ombak, bintang) yang sama di layar host dan ponsel, grafik jumlah pemilih, naik-turun peringkat, soal akhir berpoin ganda, dan podium lima besar. Soal tertutup sendiri saat semua sudah menjawab atau waktu habis. Musik, efek suara, dan karakter dibuat khusus dalam kode, tanpa berkas pihak lain.
 
 ## Keamanan
 - Peserta tidak punya akses ke tabel. Mereka hanya memanggil empat fungsi, dan jawaban dinilai di server.

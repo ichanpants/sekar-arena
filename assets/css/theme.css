@@ -172,15 +172,23 @@ button.option.option-live.has-count::after { content: ''; position: absolute; le
 /* Peringkat dan podium */
 .move { font-size: .85rem; font-weight: 700; white-space: nowrap; color: var(--ink-2); }
 .move-up { color: var(--bi-700); }
-.podium { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 11rem)); justify-content: center; align-items: end; gap: .75rem; min-height: 21rem; overflow: hidden; }
-.podium > div { text-align: center; }
-.podium-person { animation: rise .5s ease-out both; animation-delay: var(--at); overflow-wrap: anywhere; }
-.podium-block { height: var(--h); margin-top: .5rem; border-radius: .7rem .7rem 0 0; background: var(--bi-700); color: #fff; font-size: 2.5rem; font-weight: 800; display: grid; place-items: center; transform-origin: bottom; animation: build .5s ease-out both; animation-delay: var(--at); }
-.podium > div:nth-child(2) .podium-block { background: var(--bi-900); }
+.podium { position: relative; display: grid; grid-template-columns: 4fr 5fr 6fr 5fr 4fr; max-width: 46rem; margin-inline: auto; align-items: end; gap: .5rem; min-height: 24rem; overflow: hidden; }
+.podium > div { text-align: center; min-width: 0; }
+.podium-person { position: relative; display: grid; justify-items: center; animation: rise .5s ease-out both; animation-delay: var(--at); overflow-wrap: anywhere; }
+.podium-name { font-weight: 800; line-height: 1.2; margin-top: .35rem; }
+.podium-1 .podium-name { font-size: 1.35em; }
+.podium-points { color: var(--ink-2); }
+.podium-crown { width: 2.6rem; height: 1.5rem; margin-bottom: .2rem; background: #f2b61f; clip-path: polygon(0 100%, 0 15%, 27% 55%, 50% 0, 73% 55%, 100% 15%, 100% 100%); }
+.podium-block { height: var(--h); margin-top: .5rem; border-radius: .7rem .7rem 0 0; background: var(--bi-700); color: #fff; font-size: 2rem; font-weight: 800; display: grid; place-items: center; transform-origin: bottom; animation: build .5s ease-out both; animation-delay: var(--at); }
+.podium-1 .podium-block { background: var(--bi-900); font-size: 3.2rem; }
+.podium-compact { min-height: 15rem; gap: .25rem; font-size: .8rem; }
+.podium-compact .podium-block { font-size: 1.4rem; }
 @keyframes build { from { transform: scaleY(0); } }
 @keyframes rise { from { opacity: 0; transform: translateY(2rem); } }
-.petal { position: absolute; top: -1.5rem; left: var(--x); width: .7rem; height: 1rem; border-radius: 60% 60% 50% 50%; background: var(--c); animation: fall var(--d) linear var(--at) 2 both; pointer-events: none; }
+.petal { position: absolute; top: -1.5rem; left: var(--x); width: .7rem; height: 1rem; border-radius: 60% 60% 50% 50%; background: var(--c); animation: fall var(--d) linear var(--fall) 2 both; pointer-events: none; }
 @keyframes fall { to { transform: translate(var(--dx), 25rem) rotate(400deg); opacity: .2; } }
 
 #stage:fullscreen { overflow: auto; padding: 3vw; border: 0; border-radius: 0; font-size: 1.25rem; background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; } .petal { display: none; } }
+
+@media (max-width: 30rem) { .table-tight { font-size: .9rem; } .table-tight th, .table-tight td { padding-inline: .35rem; } }
