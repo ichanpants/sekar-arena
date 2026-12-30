@@ -6,7 +6,7 @@ import { isDemo } from './supabase-client.js';
 import { saveFile } from './report-pillars.js';
 
 // URL web app Apps Script (berakhiran /exec). Ini bukan secret.
-export const PROXY_URL = '';
+export const PROXY_URL = 'https://script.google.com/macros/s/AKfycbyJG6wg11RWemtZ5uCPbmqvHl3dSrF2H__EE4I8CE54fEYYIu9_62Frraro173T2i80Cw/exec';
 
 const MESSAGES = {
   PIN_TIDAK_VALID: 'Data masuk Anda tidak cocok dengan sesi ini. Masukkan PIN kembali.',
@@ -18,6 +18,7 @@ const MESSAGES = {
   BELUM_ADA_NILAI: 'Belum ada nilai di sesi ini, jadi belum ada yang dikirim.',
   TIDAK_BERWENANG: 'Sesi masuk Anda sudah habis. Muat ulang halaman, lalu masuk lagi.',
   WEBHOOK_DITOLAK: 'Power Automate menolak kiriman. Periksa apakah alurnya masih aktif.',
+  AKSI_TIDAK_DIKENAL: 'Layanan unduhan belum diatur. Beri tahu host.',
   PROXY_KOSONG: 'Layanan unduhan belum diatur. Beri tahu host.',
 };
 
