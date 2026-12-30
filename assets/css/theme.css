@@ -32,8 +32,8 @@ h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
 /* Navigasi */
 .navbar { background: var(--surface); border-bottom: 1px solid var(--line); }
 .navbar-inner { max-width: 76rem; margin: 0 auto; padding: .75rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
-.brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.15rem; color: var(--bi-900); white-space: nowrap; }
-.brand::before { content: ''; width: 2rem; height: 2rem; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-32 -32 64 64'%3E%3Cg fill='%230a4f8a'%3E%3Cpath id='p' d='M0-6C-11-14-9-27 0-31 9-27 11-14 0-6Z'/%3E%3Cuse href='%23p' transform='rotate(72)'/%3E%3Cuse href='%23p' transform='rotate(144)'/%3E%3Cuse href='%23p' transform='rotate(216)'/%3E%3Cuse href='%23p' transform='rotate(288)'/%3E%3C/g%3E%3Ccircle r='4.5' fill='%236b1d2f'/%3E%3C/svg%3E") center / contain no-repeat; }
+.brand { flex: none; }
+.brand img { display: block; height: 3.25rem; width: auto; }
 .nav-links { display: flex; gap: .25rem; overflow-x: auto; margin-left: auto; }
 .nav-links a { padding: .45rem .7rem; border-radius: .5rem; font-size: .925rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .nav-links a:hover { background: var(--bi-50); color: var(--bi-900); }
