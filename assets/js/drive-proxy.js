@@ -15,6 +15,9 @@ const MESSAGES = {
   TERLALU_SERING: 'Terlalu banyak unduhan. Coba lagi beberapa menit lagi.',
   MATERI_TIDAK_ADA: 'Berkas materi belum disiapkan. Beri tahu host.',
   BERKAS_TERLALU_BESAR: 'Berkas materi terlalu besar untuk diunduh. Beri tahu host.',
+  BELUM_ADA_NILAI: 'Belum ada nilai di sesi ini, jadi belum ada yang dikirim.',
+  TIDAK_BERWENANG: 'Sesi masuk Anda sudah habis. Muat ulang halaman, lalu masuk lagi.',
+  WEBHOOK_DITOLAK: 'Power Automate menolak kiriman. Periksa apakah alurnya masih aktif.',
   PROXY_KOSONG: 'Layanan unduhan belum diatur. Beri tahu host.',
 };
 

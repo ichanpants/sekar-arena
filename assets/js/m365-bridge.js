@@ -9,7 +9,7 @@
 import { APP, PILLARS } from './data-modules.js';
 import { isDemo } from './supabase-client.js';
 import { PROXY_URL, callProxy } from './drive-proxy.js';
-import { buildPillarPack } from './report-pillars.js';
+import { buildPillarPack, toScale } from './report-pillars.js';
 
 // ---------------------------------------------------------------- export_pack
 
@@ -79,23 +79,19 @@ export async function exportPack(dataset, format) {
 
 // ---------------------------------------------------------------- webhook_summary
 
-/** Hanya angka agregat. Nama peserta tidak pernah dikirim lewat webhook. */
+/** Hanya angka agregat, satu baris per pilar. Bentuknya sama dengan buildRows_() di Code.gs. */
 export function buildSummaryPayload(session, participantCount, summaries) {
+  const num = (v) => (v === null || v === undefined ? '' : Number(v));
+  const waktu = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 16);
   return {
-    app: APP.name,
-    schema_version: 3,
-    mode: 'webhook_summary',
-    session: { id: session.id, title: session.title, phase: session.phase, created_at: session.created_at, evaluation: session.evaluation, target: session.target },
-    participants: participantCount,
-    pillars: PILLARS.map(({ id }) => {
+    rows: PILLARS.flatMap(({ id, short }) => {
       const s = summaries.find((x) => x.pillar === id);
-      const num = (v) => (v === null || v === undefined ? null : Number(v));
-      return {
-        pillar: id, n_pre: s?.n_pre ?? 0, n_post: s?.n_post ?? 0, n_paired: s?.n_paired ?? 0, n_live: s?.n_live ?? 0,
-        avg_pre: num(s?.avg_pre), avg_post: num(s?.avg_post), avg_gain: num(s?.avg_gain), n_gain: num(s?.n_gain), avg_live: num(s?.avg_live),
-        n_remedial: s?.n_remedial ?? 0, avg_final: num(s?.avg_final), n_passed: s?.n_passed ?? 0,
-        n_adjusted: s?.n_adjusted ?? 0, avg_reported: num(s?.avg_reported), n_passed_reported: s?.n_passed_reported ?? 0,
-      };
+      if (!s || !(s.n_pre || s.n_post)) return [];
+      return [{
+        waktu, kegiatan: /^[=+\-@]/.test(session.title) ? `'${session.title}` : session.title, pilar: short, peserta: participantCount,
+        pre: num(s.avg_pre), post: num(s.avg_post), gain: num(s.avg_gain), akhir: num(s.avg_reported),
+        skala: toScale(s.avg_reported) ?? '', capai: s.n_passed_reported ?? 0, dinilai: s.n_post ?? 0,
+      }];
     }),
   };
 }

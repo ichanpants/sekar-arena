@@ -36,16 +36,16 @@ Bila `CONFIG` di `supabase-client.js` dikosongkan dan `DEMO_KEYS` diisi dari `pr
 4. Isi `CONFIG` di `assets/js/supabase-client.js` dengan URL proyek dan anon/publishable key.
 5. Kunci jawaban awal ada di `private/seed-kunci.sql`. Folder `private/` tidak ikut ke GitHub, jadi simpan salinannya.
 
-### 2. Proxy materi (Apps Script)
-1. Simpan modul di Google Drive dengan akses private.
-2. Buat proyek di script.google.com, tempel `apps-script/Code.gs`, dan isi Script Properties sesuai komentar di awal berkas.
+### 2. Apps Script
+1. Buat proyek di script.google.com, tempel `apps-script/Code.gs`, dan isi Script Properties sesuai komentar di awal berkas. Ini cukup untuk mengirim rekap ke Excel.
+2. Untuk unduhan materi, simpan modul di Google Drive dengan akses private, lalu tambahkan `apps-script/Materi.gs` beserta Script Properties-nya.
 3. Deploy sebagai Web app: *Execute as* **Me**, *Who has access* **Anyone**.
 4. Salin URL `/exec` ke `PROXY_URL` di `assets/js/drive-proxy.js`.
 
 Kunci di `MATERIAL_MAP` harus sama dengan `key` di daftar `MATERIALS` (`data-modules.js`). Ukuran berkas maksimal 20 MB.
 
 ### 3. Microsoft 365 (opsional)
-- **Webhook rekap:** buat alur Power Automate dengan trigger HTTP, lalu simpan URL-nya di Script Property `POWER_AUTOMATE_URL`. Selama kosong, tombol kirim di halaman Host menjalankan simulasi.
+- **Webhook rekap:** buat alur Power Automate dengan trigger HTTP, lalu simpan URL-nya di Script Property `POWER_AUTOMATE_URL`. Alur menerima `{ "rows": [...] }`, satu baris per pilar, dan menambahkannya ke tabel Excel. Mengirim dua kali menambah baris dua kali. Selama kosong, tombol kirim di halaman Host menjalankan simulasi.
 - **Laporan tersemat:** tempel tautan embed SharePoint Excel atau Power BI di halaman Monitoring. Tautan "Publish to web" ditolak karena terbuka untuk umum.
 - **Paket ekspor:** ZIP berisi satu folder per pilar (CSV + manifest) dan `manifest.json`. Manifest mencatat pemisah kolom, tanda desimal, baris judul tabel (`header_line`), dan SHA-256.
 

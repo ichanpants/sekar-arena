@@ -1,20 +1,18 @@
 /**
- * SEKAR Arena: proxy materi dan relai rekap (Google Apps Script).
+ * SEKAR Arena: relai rekap ke Excel lewat Power Automate (Google Apps Script).
  *
  * Script Properties (Project Settings > Script Properties):
- *   SUPABASE_URL          https://xxxx.supabase.co
- *   SUPABASE_SERVICE_KEY  secret / service_role key. Hanya disimpan di sini.
- *   MATERIAL_MAP          {"ekd-modul":"ID_FILE_DRIVE","peka-modul":"..."}
- *   POWER_AUTOMATE_URL    URL trigger HTTP Power Automate (opsional)
+ *   POWER_AUTOMATE_URL    URL trigger HTTP Power Automate. Rahasia, hanya disimpan di sini.
  *
  * Deploy > New deployment > Web app: Execute as "Me", Who has access "Anyone".
- * Berkas di Drive tetap private; skrip membacanya atas nama pemilik.
+ * Unduhan materi ada di Materi.gs dan boleh ditambahkan belakangan.
  */
 
-var MAX_BYTES = 20 * 1024 * 1024;
-var MAX_DOWNLOADS = 10;      // per peserta
-var WINDOW_SECONDS = 600;    // dalam 10 menit
+// Keduanya publik, sama dengan CONFIG di situs. Database dibaca memakai login host yang mengirim.
+var SUPABASE_URL = 'https://vxrcxnkcgmfsgjhdlazp.supabase.co';
+var SUPABASE_KEY = 'sb_publishable_ebsOfG11yee9J3IUKaMe7g_r95DQ1KK';
 var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+var PILLARS = [['ekd', 'EKD'], ['peka', 'PeKA'], ['cbp', 'CBP'], ['kebanksentralan', 'Kebanksentralan'], ['siapik', 'SIAPIK']];
 
 function doGet() {
   return json_({ ok: true, service: 'SEKAR Arena' });
@@ -23,7 +21,7 @@ function doGet() {
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
-    if (body.action === 'download') return json_(download_(body));
+    if (body.action === 'download' && typeof download_ === 'function') return json_(download_(body));
     if (body.action === 'webhook_summary') return json_(webhookSummary_(body));
     return json_({ ok: false, error: 'AKSI_TIDAK_DIKENAL' });
   } catch (err) {
@@ -32,85 +30,78 @@ function doPost(e) {
   }
 }
 
-// ---------------------------------------------------------------- materi
-
-/** Memeriksa PIN, token peserta, status buka, dan expires_at sebelum membaca Drive. */
-function download_(body) {
-  var pin = String(body.pin || '');
-  var token = String(body.token || '');
-  var key = String(body.material || '');
-  if (!/^\d{6}$/.test(pin) || !UUID.test(token) || !/^[a-z0-9-]{3,40}$/.test(key)) {
-    return { ok: false, error: 'PIN_TIDAK_VALID' };
-  }
-
-  var access = supabase_('post', '/rest/v1/rpc/proxy_check_material', { p_pin: pin, p_token: token, p_key: key });
-  if (!access.allowed) return { ok: false, error: access.reason };
-  if (!withinLimit_(token)) return { ok: false, error: 'TERLALU_SERING' };
-
-  var map = JSON.parse(prop_('MATERIAL_MAP') || '{}');
-  if (!Object.prototype.hasOwnProperty.call(map, key)) return { ok: false, error: 'MATERI_TIDAK_ADA' };
-
-  var file = DriveApp.getFileById(map[key]);
-  if (file.getSize() > MAX_BYTES) return { ok: false, error: 'BERKAS_TERLALU_BESAR' };
-  var blob = file.getBlob(); // Google Docs/Slides otomatis menjadi PDF
-  var bytes = blob.getBytes();
-  if (bytes.length > MAX_BYTES) return { ok: false, error: 'BERKAS_TERLALU_BESAR' };
-  return { ok: true, name: blob.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(bytes) };
-}
-
-function withinLimit_(token) {
-  var cache = CacheService.getScriptCache();
-  var id = 'dl:' + token;
-  var count = Number(cache.get(id) || 0) + 1;
-  if (count > MAX_DOWNLOADS) return false;
-  cache.put(id, String(count), WINDOW_SECONDS);
-  return true;
+/** Jalankan sekali dari editor untuk memberi izin dan memeriksa pengaturan. Tidak mengirim data. */
+function cekPengaturan() {
+  var status = UrlFetchApp.fetch(SUPABASE_URL + '/auth/v1/health', { headers: { apikey: SUPABASE_KEY }, muteHttpExceptions: true }).getResponseCode();
+  console.log('Database: ' + (status === 200 ? 'tersambung' : 'HTTP ' + status));
+  console.log('Alamat Power Automate: ' + (webhookUrl_() ? 'sudah diisi' : 'belum diisi atau tidak lengkap'));
 }
 
 // ---------------------------------------------------------------- webhook_summary
 
-/** Hanya host pemilik sesi. Rekap dibaca ulang dari database, bukan dari browser. */
+/** Hanya host pemilik sesi atau admin. Rekap dibaca ulang dari database, bukan dari browser. */
 function webhookSummary_(body) {
   var sessionId = String(body.session_id || '');
   if (!UUID.test(sessionId)) return { ok: false, error: 'SESI_TIDAK_DITEMUKAN' };
 
-  var user = getUser_(String(body.access_token || ''));
+  var token = String(body.access_token || '');
+  var user = getUser_(token);
   var role = user && (user.app_metadata || {}).sekar_role;
   if (role !== 'host' && role !== 'admin') return { ok: false, error: 'TIDAK_BERWENANG' };
 
-  var session = supabase_('get', '/rest/v1/sessions?select=id,title,phase,created_at,evaluation,target&id=eq.' + sessionId + (role === 'host' ? '&host_id=eq.' + user.id : ''))[0];
+  // Aturan akses database tetap berlaku: host hanya mendapat sesinya sendiri.
+  var read = function (path) { return supabase_('get', '/rest/v1/' + path, null, SUPABASE_KEY, token); };
+  var session = read('sessions?select=id,title&id=eq.' + sessionId)[0];
   if (!session) return { ok: false, error: 'SESI_TIDAK_DITEMUKAN' };
 
-  var webhook = prop_('POWER_AUTOMATE_URL');
+  var webhook = webhookUrl_();
   if (!webhook) return { ok: false, error: 'WEBHOOK_KOSONG' };
 
-  var fields = 'pillar,n_pre,n_post,n_paired,n_live,avg_pre,avg_post,avg_gain,n_gain,avg_live,n_remedial,avg_final,n_passed,n_adjusted,avg_reported,n_passed_reported';
-  var pillars = supabase_('get', '/rest/v1/pillar_summaries?select=' + fields + '&session_id=eq.' + sessionId);
+  var summaries = read('pillar_summaries?select=pillar,n_pre,n_post,avg_pre,avg_post,avg_gain,avg_reported,n_passed_reported&session_id=eq.' + sessionId);
   // Batas 1000 baris PostgREST jauh di atas ukuran satu sesi edukasi.
-  var participants = supabase_('get', '/rest/v1/participants?select=id&session_id=eq.' + sessionId).length;
+  var participants = read('participants?select=id&session_id=eq.' + sessionId).length;
+  var rows = buildRows_(session.title, participants, summaries, Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm'));
+  if (!rows.length) return { ok: false, error: 'BELUM_ADA_NILAI' };
 
-  var response = UrlFetchApp.fetch(webhook, {
-    method: 'post',
-    contentType: 'application/json',
-    muteHttpExceptions: true,
-    payload: JSON.stringify({
-      app: 'SEKAR Arena', schema_version: 3, mode: 'webhook_summary',
-      sent_at: new Date().toISOString(), session: session, participants: participants, pillars: pillars
-    })
-  });
-  var code = response.getResponseCode();
+  var code = UrlFetchApp.fetch(webhook, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ rows: rows })
+  }).getResponseCode();
   var ok = code >= 200 && code < 300;
   supabase_('post', '/rest/v1/m365_sync_logs', {
     session_id: sessionId, mode: 'webhook_summary', status: ok ? 'ok' : 'error',
     detail: 'Power Automate menjawab HTTP ' + code
-  });
+  }, SUPABASE_KEY, token);
   return ok ? { ok: true } : { ok: false, error: 'WEBHOOK_DITOLAK' };
+}
+
+/** Satu baris per pilar, sama dengan kolom tabel Excel dan buildSummaryRows() di m365-bridge.js. */
+function buildRows_(title, participants, summaries, waktu) {
+  var num = function (v) { return v === null || v === undefined ? '' : Number(v); };
+  return PILLARS.map(function (p) {
+    var s = summaries.filter(function (x) { return x.pillar === p[0]; })[0];
+    if (!s || !(s.n_pre || s.n_post)) return null;
+    var akhir = num(s.avg_reported);
+    return {
+      waktu: waktu,
+      kegiatan: /^[=+\-@]/.test(title) ? "'" + title : title, // jangan sampai dibaca Excel sebagai rumus
+      pilar: p[1], peserta: participants,
+      pre: num(s.avg_pre), post: num(s.avg_post), gain: num(s.avg_gain), akhir: akhir,
+      skala: akhir === '' ? '' : Math.round((1 + akhir / 25 + Number.EPSILON) * 10) / 10,
+      capai: s.n_passed_reported || 0, dinilai: s.n_post || 0
+    };
+  }).filter(Boolean);
+}
+
+/** Hanya menerima alamat Power Automate yang utuh, lengkap dengan tanda tangannya. */
+function webhookUrl_() {
+  var url = prop_('POWER_AUTOMATE_URL').trim();
+  return /^https:\/\/[a-z0-9.-]+\.(powerplatform\.com|logic\.azure\.com)(:443)?\/\S+[?&]sig=[^&\s]+/i.test(url) ? url : '';
 }
 
 function getUser_(accessToken) {
   if (!accessToken) return null;
-  var response = UrlFetchApp.fetch(prop_('SUPABASE_URL') + '/auth/v1/user', {
-    headers: { apikey: prop_('SUPABASE_SERVICE_KEY'), Authorization: 'Bearer ' + accessToken },
+  var response = UrlFetchApp.fetch(SUPABASE_URL + '/auth/v1/user', {
+    headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken },
     muteHttpExceptions: true
   });
   return response.getResponseCode() === 200 ? JSON.parse(response.getContentText()) : null;
@@ -118,14 +109,12 @@ function getUser_(accessToken) {
 
 // ---------------------------------------------------------------- utilitas
 
-function supabase_(method, path, payload) {
-  var key = prop_('SUPABASE_SERVICE_KEY');
+function supabase_(method, path, payload, key, bearer) {
   var headers = { apikey: key };
-  // Kunci lama berbentuk JWT perlu header Authorization; kunci sb_secret_ cukup apikey.
-  if (key.indexOf('eyJ') === 0) headers.Authorization = 'Bearer ' + key;
+  if (bearer) headers.Authorization = 'Bearer ' + bearer;
   var options = { method: method, headers: headers, muteHttpExceptions: true };
   if (payload) { options.contentType = 'application/json'; options.payload = JSON.stringify(payload); }
-  var response = UrlFetchApp.fetch(prop_('SUPABASE_URL') + path, options);
+  var response = UrlFetchApp.fetch(SUPABASE_URL + path, options);
   if (response.getResponseCode() >= 300) {
     throw new Error('Supabase ' + response.getResponseCode() + ' pada ' + path.split('?')[0]);
   }
