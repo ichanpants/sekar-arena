@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
-  <link rel="stylesheet" href="assets/css/theme.css?v=b1a3d8f8">
+  <link rel="stylesheet" href="assets/css/theme.css?v=3be907cc">
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 </head>
 <body>
@@ -41,12 +41,13 @@
   <p><strong>© 2026 KPwBI Jember. Hak cipta dilindungi.</strong></p>
 </div></footer>
 <script type="module">
-  import { findQuestion, getPillar, getQuestions, getTopic, isMix, pillarOf, testKind, topicPillars } from './assets/js/data-modules.js?v=b1a3d8f8';
-  import { avatarSvg } from './assets/js/avatars.js?v=b1a3d8f8';
-  import { isDouble, moveLabel, PODIUM_REVEALS, podiumHtml, renderOptions, shuffledOrder, startTimer } from './assets/js/quiz-engine.js?v=b1a3d8f8';
-  import { formatGain, formatNumber } from './assets/js/report-pillars.js?v=b1a3d8f8';
-  import { $, esc, getTicket, leaveSession, markDemo, toast, watchState, withBusy } from './assets/js/session-gate.js?v=b1a3d8f8';
-  import { getApi } from './assets/js/supabase-client.js?v=b1a3d8f8';
+  import { findQuestion, getPillar, getQuestions, getTopic, isMix, pillarOf, testKind, topicPillars } from './assets/js/data-modules.js?v=3be907cc';
+  import { avatarSvg, characterSvg } from './assets/js/avatars.js?v=3be907cc';
+  import { isDouble, moveLabel, renderOptions, shuffledOrder, startTimer } from './assets/js/quiz-engine.js?v=3be907cc';
+  import { PODIUM_REVEALS, confetti, podiumHtml, scenery } from './assets/js/stage.js?v=3be907cc';
+  import { formatGain, formatNumber } from './assets/js/report-pillars.js?v=3be907cc';
+  import { $, esc, getTicket, leaveSession, markDemo, toast, watchState, withBusy } from './assets/js/session-gate.js?v=3be907cc';
+  import { getApi } from './assets/js/supabase-client.js?v=3be907cc';
 
   markDemo();
   const stage = $('#stage');
@@ -68,18 +69,15 @@
       </tbody></table></div>${rank > 10 ? `<p class="mt-3 font-semibold">Posisi Anda: ${rank}</p>` : ''}</div>`;
   };
 
-  const podium = (state) => (state.leaderboard?.length ? `<div class="card p-4 mt-5"><h2 class="text-lg font-bold text-center">Podium</h2>${podiumHtml(state.leaderboard, { compact: true })}</div>` : '');
+  const podium = (state) => (state.leaderboard?.length ? `<div class="podium-panel"><h2>Podium</h2>${podiumHtml(state.leaderboard)}</div>` : '');
 
-  /** Hujan kelopak sebentar di layar peserta. Tidak menghalangi sentuhan dan hilang sendiri. */
-  function celebrate() {
-    $('.celebrate')?.remove();
-    const colors = ['#4f90cc', '#f2b61f', '#8b2635', '#0a4f8a', '#ffe08a'];
-    const layer = Object.assign(document.createElement('div'), { className: 'celebrate', innerHTML: Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--dx:${(i % 7) * 1.4 - 4}rem;--d:${1.8 + (i % 5) * 0.3}s;--at:${(i % 9) * 0.07}s;--c:${colors[i % 5]}"></i>`).join('') });
-    layer.setAttribute('aria-hidden', 'true');
-    document.body.append(layer);
-    setTimeout(() => layer.remove(), 4200);
+  /** Konfeti sebentar di layar peserta. Tidak menghalangi sentuhan dan hilang sendiri. */
+  function celebrate(shots = 2) {
+    confetti(document.body, { shots, pieces: 44 });
     navigator.vibrate?.([60, 40, 90]);
   }
+  /** Layar tunggu dengan karakter peserta sendiri. */
+  const solo = (state, pose, title, text) => `<div class="solo">${characterSvg(state.me.avatar, { pose })}<h1>${title}</h1><p class="muted mt-2">${text}</p></div>`;
   const CHEERS = ['Selamat, benar!', 'Mantap, benar!', 'Jos, jawabanmu tepat!', 'Keren, benar lagi!'];
 
   const standing = ({ standing: s }) => {
@@ -169,16 +167,16 @@
   function renderLive(state, now) {
     const s = state.session;
     const question = getQuestions(s.pillar, 'live')[s.question_index];
-    const head = `<p class="muted font-semibold">${['open', 'reveal'].includes(s.question_state) ? `<span class="badge badge-tone">${getPillar(pillarOf(question.id)).short}</span> ` : ''}Soal ${s.question_index + 1} dari ${getQuestions(s.pillar, 'live').length} ${isDouble(s.pillar, s.question_index) ? '<span class="badge">Poin ganda</span>' : ''}</p>`;
+    const head = `<p class="muted font-semibold">${['open', 'reveal'].includes(s.question_state) ? `<span class="pill">${getPillar(pillarOf(question.id)).short}</span> ` : ''}Soal ${s.question_index + 1} dari ${getQuestions(s.pillar, 'live').length} ${isDouble(s.pillar, s.question_index) ? '<span class="pill pill-gold">Poin ganda</span>' : ''}</p>`;
     if (s.question_state === 'idle') {
-      stage.innerHTML = message('Kuis live segera dimulai', 'Jawab cepat dan tepat. Jawaban benar beruntun mendapat bonus streak, dan soal terakhir bernilai ganda.');
+      stage.innerHTML = solo(state, 'cheer', 'Kuis live segera dimulai', 'Jawab cepat dan tepat. Jawaban benar beruntun mendapat bonus streak, dan soal terakhir bernilai ganda.');
       return;
     }
     if (s.question_state === 'leaderboard') {
       const last = s.question_index === getQuestions(s.pillar, 'live').length - 1;
       const place = state.standing?.rank;
       const winner = last && place <= 5;
-      if (winner) setTimeout(celebrate, PODIUM_REVEALS[place - 1] * 1000);
+      if (winner) setTimeout(celebrate, PODIUM_REVEALS[place - 1] * 1000, 4);
       stage.innerHTML = `${head}${winner ? `<p class="rise-late text-2xl font-extrabold mt-3" style="--at:${PODIUM_REVEALS[place - 1]}s">Selamat, Anda juara ${place}!</p>` : ''}${last ? '' : standing(state)}${(last ? podium(state) && podium(state) + `<div class="rise-late" style="--at:${PODIUM_REVEALS[0]}s">${standing(state)}</div>` : board(state)) || message('Belum ada skor', 'Belum ada jawaban yang masuk.')}`;
       return;
     }
@@ -196,21 +194,25 @@
         ? `+${formatNumber(mine.points, 0)} poin${mine.streak > 1 ? `, streak ${mine.streak}` : ''}` : 'Belum tepat. Streak kembali ke nol.';
       const cheer = !mine ? 'Waktu habis' : !mine.correct ? 'Tetap semangat!' : mine.streak > 1 ? CHEERS[1 + ((mine.streak - 2) % 3)] : CHEERS[0];
       if (mine?.correct) celebrate();
-      note.innerHTML = `<div class="card p-5"><div class="flex items-center gap-4"><span class="${mine?.correct ? 'jump' : ''}">${avatarSvg(state.me.avatar, 72)}</span><div><p class="font-bold text-lg text-[color:var(--bi-700)]">${cheer}</p><p class="text-2xl font-extrabold">${verdict}</p></div></div><p class="muted mt-1">${esc(state.reveal.explanation)}</p>${standing(state)}</div>`;
+      note.innerHTML = `<div class="verdict ${mine?.correct ? 'is-right' : ''}">${characterSvg(state.me.avatar, { pose: mine?.correct ? 'cheer' : 'wave' })}<p class="verdict-cheer">${cheer}</p><p class="${mine?.correct ? 'verdict-points' : 'text-lg font-bold'}">${verdict}</p>${standing(state)}</div><p class="explain">${esc(state.reveal.explanation)}</p>`;
+      // Hasil sendiri dibaca lebih dulu, baru pembahasan dan kuncinya.
+      $('#question').before(note);
       return;
     }
 
     let choice = state.me.live_choice;
     let mode = '';
+    const SENT = `<div class="solo">${characterSvg(state.me.avatar, { pose: 'wave' })}<p class="text-lg font-bold mt-2">Jawaban terkirim. Tunggu hasilnya.</p></div>`;
     const draw = (disabled) => renderOptions($('#options'), question, {
       live: true, picked: choice, disabled,
       async onPick(picked) {
         choice = picked;
+        $('#options').classList.remove('deal');
         draw(true);
         note.innerHTML = '<p class="muted font-semibold">Mengirim jawaban.</p>';
         try {
           await (await getApi()).submitLive(ticket.token, question.id, picked);
-          note.innerHTML = '<p class="font-semibold">Jawaban terkirim. Tunggu hasilnya.</p>';
+          note.innerHTML = SENT;
         } catch (error) {
           toast(error.message, 'warn');
           if (error.code === 'KONEKSI') { choice = null; draw(false); }
@@ -230,10 +232,18 @@
         mode = phase;
         $('#options').hidden = phase === 'ready';
         if (phase === 'ready') note.innerHTML = '<p class="muted font-semibold">Bersiap. Pilihan jawaban segera muncul.</p>';
-        if (phase === 'run') { note.innerHTML = choice === null ? '' : '<p class="font-semibold">Jawaban terkirim. Tunggu hasilnya.</p>'; draw(choice !== null); }
-        if (phase === 'over') { draw(true); note.innerHTML = '<p class="font-semibold">Waktu habis. Tunggu host membuka jawaban.</p>'; }
+        if (phase === 'run') { note.innerHTML = choice === null ? '' : SENT; $('#options').classList.toggle('deal', choice === null); draw(choice !== null); }
+        if (phase === 'over') { $('#options').classList.remove('deal'); draw(true); note.innerHTML = '<p class="font-semibold">Waktu habis. Tunggu host membuka jawaban.</p>'; }
       },
     });
+  }
+
+  /** Ruang tunggu dan kuis live memakai layar panggung. Tes dan materi tetap terang agar nyaman dibaca. */
+  function paintScene(s) {
+    const on = ['lobby', 'live'].includes(s?.phase);
+    if (on === 'scene' in document.body.dataset) return;
+    if (on) { document.body.dataset.scene = ''; document.body.insertAdjacentHTML('beforeend', scenery()); }
+    else { delete document.body.dataset.scene; $('body > .scenery').remove(); }
   }
 
   function render(state, now) {
@@ -241,6 +251,7 @@
     const s = state.session;
     const done = Boolean(state.me.scores[`${topicPillars(s.pillar)[0]}:${s.phase}`]);
     document.body.dataset.tone = s.phase === 'live' && ['open', 'reveal'].includes(s.question_state) ? pillarOf(getQuestions(s.pillar, 'live')[s.question_index].id) : '';
+    paintScene(s);
     const key = JSON.stringify([s.phase, s.pillar, s.phase === 'live' && [s.question_index, s.question_state, s.question_started_at], ['pre', 'post'].includes(s.phase) && done, state.leaderboard, state.remedial]);
     if (key === shownKey) return;
     shownKey = key;
@@ -251,7 +262,7 @@
     $('#where').textContent = s.title;
     const topic = getTopic(s.pillar);
 
-    if (s.phase === 'lobby') stage.innerHTML = `<div class="card p-8 text-center"><div class="flex justify-center">${avatarSvg(state.me.avatar, 128)}</div><h1 class="text-2xl font-bold mt-4">${esc(state.me.nickname)} sudah masuk</h1><p class="muted mt-2">Topik: ${topic.name}. Cari karakter Anda di layar besar.</p></div>`;
+    if (s.phase === 'lobby') stage.innerHTML = solo(state, 'wave', `${esc(state.me.nickname)} sudah masuk`, `Topik: ${topic.name}. Cari karakter Anda di layar besar.`);
     else if (s.phase === 'materi') stage.innerHTML = message('Waktunya materi', 'Ikuti paparan. Modul bisa diunduh selama dibuka oleh host.', '<a class="btn btn-primary mt-5" href="belajar.html">Buka materi</a>');
     else if (s.phase === 'live') renderLive(state, now);
     else if (s.phase === 'pre') {
@@ -274,7 +285,7 @@
     watcher = watchState(ticket, {
       onState: render,
       onError(error) {
-        if (error.code === 'TOKEN_TIDAK_VALID') { leaveSession(); $('#bar').hidden = true; askPin(error.message); } else $('#offline').hidden = false;
+        if (error.code === 'TOKEN_TIDAK_VALID') { leaveSession(); paintScene(null); $('#bar').hidden = true; askPin(error.message); } else $('#offline').hidden = false;
       },
     });
     $('#leave').addEventListener('click', () => {

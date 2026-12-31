@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
-  <link rel="stylesheet" href="assets/css/theme.css?v=b1a3d8f8">
+  <link rel="stylesheet" href="assets/css/theme.css?v=3be907cc">
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 </head>
 <body>
@@ -69,7 +69,7 @@
 
     <div class="mt-6 grid gap-6 lg:grid-cols-[1.7fr_1fr] items-start">
       <div class="space-y-6">
-        <section id="stage" class="card p-6"></section>
+        <section id="stage" class="stage"></section>
         <section class="card p-6"><h2 class="text-xl font-bold">Peserta</h2><ul id="people" class="crowd mt-3"></ul>
           <div class="mt-5 flex flex-wrap items-end gap-3" data-demo-only hidden><label class="field">Pemain simulasi<select id="bots"><option>8</option><option>50</option><option>300</option></select></label><button id="add-bots" type="button" class="btn btn-outline">Tambahkan</button></div></section>
       </div>
@@ -113,14 +113,15 @@
   <p><strong>© 2026 KPwBI Jember. Hak cipta dilindungi.</strong></p>
 </div></footer>
 <script type="module">
-  import { applyQuestions, EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js?v=b1a3d8f8';
-  import { canDownload } from './assets/js/drive-proxy.js?v=b1a3d8f8';
-  import { checkExcelUrl, exportPack, webhookSummary } from './assets/js/m365-bridge.js?v=b1a3d8f8';
-  import { avatarSvg } from './assets/js/avatars.js?v=b1a3d8f8';
-  import { GRACE_MS, buildBoard, createMusic, createSound, isDouble, moveLabel, podiumHtml, renderOptions, startTimer } from './assets/js/quiz-engine.js?v=b1a3d8f8';
-  import { formatNumber, saveFile } from './assets/js/report-pillars.js?v=b1a3d8f8';
-  import { $, esc, markDemo, requireStaff, timeLeft, toast, withBusy } from './assets/js/session-gate.js?v=b1a3d8f8';
-  import { getApi, isDemo } from './assets/js/supabase-client.js?v=b1a3d8f8';
+  import { applyQuestions, EVALUATIONS, MATERIALS, PHASES, PILLARS, getPillar, getQuestions, getTopic, isMix, phasesOf, pillarOf, topicPillars } from './assets/js/data-modules.js?v=3be907cc';
+  import { canDownload } from './assets/js/drive-proxy.js?v=3be907cc';
+  import { checkExcelUrl, exportPack, webhookSummary } from './assets/js/m365-bridge.js?v=3be907cc';
+  import { avatarSvg, characterSvg } from './assets/js/avatars.js?v=3be907cc';
+  import { GRACE_MS, buildBoard, createMusic, createSound, isDouble, renderOptions, startTimer } from './assets/js/quiz-engine.js?v=3be907cc';
+  import { PODIUM_REVEALS, confetti, countUp, crowdHtml, paintCrowd, paintRiders, podiumHtml, raceHtml, scenery, tideHtml } from './assets/js/stage.js?v=3be907cc';
+  import { saveFile } from './assets/js/report-pillars.js?v=3be907cc';
+  import { $, esc, markDemo, requireStaff, timeLeft, toast, withBusy } from './assets/js/session-gate.js?v=3be907cc';
+  import { getApi, isDemo } from './assets/js/supabase-client.js?v=3be907cc';
 
   markDemo();
   const api = await getApi();
@@ -315,12 +316,18 @@
         selesai: ['Sesi ditutup', 'Nilai tersimpan. Laporan lengkap ada di halaman Monitoring.'],
       }[phase];
       if (text) {
-        stage.innerHTML = `${startButton(phase)}<h2 class="text-2xl font-bold">${text[0]}: ${getTopic(pillar).short}</h2><p class="muted mt-1">${text[1]}</p>${['pre', 'post'].includes(phase) ? '<p class="mt-5 text-5xl font-extrabold num" data-answered></p><p class="muted">jawaban masuk</p>' : ''}${phase === 'lobby' ? `<p class="muted mt-6">PIN sesi</p><p class="text-7xl md:text-8xl font-extrabold tracking-[.12em] num text-[color:var(--bi-900)]">${session.pin}</p>` : ''}${phase === 'selesai' ? '<a class="btn btn-primary mt-5" href="monitoring.html">Buka Monitoring</a>' : ''}${phase === 'selesai' && session.evaluation === 'live' ? '<div id="final" class="mt-8"></div>' : ''}`;
+        const mark = phase === 'selesai' && session.evaluation === 'live';
+        stage.dataset.mood = mark ? 'podium' : '';
+        stage.innerHTML = `${scenery()}<div class="show"><h2>${text[0]}: ${getTopic(pillar).short}</h2><p class="show-lead">${text[1]}</p>${['pre', 'post'].includes(phase) ? '<div class="tally mt-6"><b class="text-5xl" data-answered></b>jawaban masuk</div>' : ''}${phase === 'lobby' ? `<p class="pin-board"><span class="sr-only">PIN sesi </span>${session.pin}</p>` : ''}${startButton(phase)}${phase === 'selesai' ? '<a class="btn btn-ghost self-center mt-5" href="monitoring.html">Buka Monitoring</a>' : ''}${mark ? '<div id="final" class="flex-1 flex flex-col"></div>' : crowdHtml}</div>`;
         if ($('#final', stage)) paintFinal($('#final', stage));
       } else paintLive(stage, question, index, state);
     }
     const slot = $('[data-answered]', stage);
     if (slot) slot.textContent = `${progress.answered} / ${progress.participants}`;
+    const crowd = $('.shore-crowd', stage);
+    if (crowd) paintCrowd(crowd, participants);
+    const riders = $('.riders', stage);
+    if (riders) paintRiders(riders, participants);
     paintCommittee();
   }
 
@@ -337,7 +344,7 @@
   }
   $('#remedial').addEventListener('click', () => { $('#committee').open = false; go('remedial'); });
   const startButton = (phase) => (!['lobby', 'pre', 'materi'].includes(phase) ? ''
-    : `<button type="button" class="btn btn-start w-full mb-6" data-go="${session.evaluation}">${session.evaluation === 'live' ? 'Mulai kuis live' : 'Mulai post-test'}</button>`);
+    : `<button type="button" class="btn btn-start btn-big" data-go="${session.evaluation}">${session.evaluation === 'live' ? 'Mulai kuis live' : 'Mulai post-test'}</button>`);
 
   const lastIndex = () => getQuestions(session.pillar, 'live').length - 1;
   async function paintFinal(body) {
@@ -355,23 +362,28 @@
       reveal: [index < last ? 'Tampilkan papan skor' : 'Tampilkan podium', { questionState: 'leaderboard' }],
       leaderboard: index < last ? [startLabel(index + 1), { questionState: 'open', questionIndex: index + 1 }] : null,
     };
-    stage.innerHTML = `<div class="flex flex-wrap items-center gap-3"><p class="muted font-semibold">${['open', 'reveal'].includes(state) ? `<span class="badge badge-tone">${getPillar(pillarOf(question.id)).short}</span> ` : ''}Soal ${index + 1} dari ${last + 1} ${isDouble(session.pillar, index) ? '<span class="badge">Poin ganda</span>' : ''}</p><p class="ml-auto muted" ${state === 'idle' ? 'hidden' : ''}><strong class="num text-[color:var(--ink)]" data-answered></strong> menjawab</p><button type="button" class="btn btn-outline btn-small ${state === 'idle' ? 'ml-auto' : ''}" data-full>${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'}</button></div><div id="body" class="mt-4"></div>${labels[state] ? `<button type="button" class="btn btn-primary w-full mt-6">${labels[state][0]}</button>` : ''}`;
+    const finale = state === 'leaderboard' && index === last;
+    stage.dataset.mood = finale ? 'podium' : '';
+    stage.innerHTML = `${scenery()}<div class="show"><div class="show-bar">${['open', 'reveal'].includes(state) ? `<span class="pill">${getPillar(pillarOf(question.id)).short}</span>` : ''}${finale ? '' : `<span>Soal ${index + 1} dari ${last + 1}</span>${isDouble(session.pillar, index) ? '<span class="pill pill-gold">Poin ganda</span>' : ''}`}${labels[state] && state !== 'idle' ? `<button type="button" class="btn btn-start" data-next>${labels[state][0]}</button>` : '<span></span>'}<button type="button" class="btn btn-ghost" data-full>${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'}</button></div><div id="body" class="show"></div></div>`;
     const body = $('#body', stage);
-    const action = $('button.btn-primary', stage);
-    if (state === 'idle') action?.classList.add('btn-start');
+    if (state === 'idle') body.innerHTML = `<h2 class="mt-4">Siap bermain?</h2><p class="show-lead">Jawaban benar yang lebih cepat mendapat poin lebih besar. Soal terakhir bernilai ganda. Nilai akhir dihitung dari jumlah jawaban benar.</p><button type="button" class="btn btn-start btn-big" data-next>${labels.idle[0]}</button>${crowdHtml}`;
+    const action = $('[data-next]', stage);
     action?.addEventListener('click', () => withBusy(action, () => move(labels[state][1])));
-
-    if (state === 'idle') { body.innerHTML = '<h2 class="text-2xl font-bold">Kuis live siap dimulai</h2><p class="muted mt-1">Peserta punya 20 detik per soal. Jawaban benar yang lebih cepat mendapat poin lebih besar, dan soal terakhir bernilai ganda. Nilai post dihitung dari jumlah jawaban benar, bukan dari kecepatan. Soal menutup sendiri saat semua sudah menjawab.</p>'; return; }
+    if (state === 'idle') return;
     if (state === 'leaderboard') {
       scores = (await withBusy(null, () => api.listScores(session.id, 'live'))) ?? scores;
       if (!participants.length) participants = (await withBusy(null, () => api.listParticipants(session.id))) ?? participants;
       const rows = buildBoard(liveScores(), participants, question.id);
-      if (!rows.length) { body.innerHTML = '<h2 class="text-2xl font-bold">Papan skor</h2><p class="muted mt-2">Belum ada jawaban yang masuk.</p>'; return; }
+      if (!rows.length) { body.innerHTML = '<h2 class="mt-4">Papan skor</h2><p class="show-lead">Belum ada jawaban yang masuk.</p>'; return; }
       if (index === last) { paintPodium(body, rows); return; }
-      body.innerHTML = `<h2 class="text-2xl font-bold">Papan skor</h2><table class="table mt-3 text-lg"><thead><tr><th>#</th><th>Nama</th><th class="r">Streak terbaik</th><th class="r">Poin</th></tr></thead><tbody>${rows.slice(0, 8).map((r) => `<tr><td class="num">${r.rank}</td><td class="font-semibold">${avatarSvg(r.avatar, 40)} ${esc(r.nickname)} ${index ? moveLabel(r.move) : ''}</td><td class="r">${r.best_streak}</td><td class="r font-bold">${formatNumber(r.points, 0)}</td></tr>`).join('')}</tbody></table>`;
+      body.innerHTML = `<h2>Papan skor</h2>${raceHtml(rows.slice(0, 7), index === 0)}`;
+      countUp(body);
       return;
     }
-    body.innerHTML = `<div id="clock" class="flex items-center gap-3 mb-4" ${state === 'open' ? '' : 'hidden'}><div class="timer-track flex-1"><div class="timer-fill"></div></div><strong class="num text-4xl w-14 text-right"></strong></div><h2 class="text-3xl md:text-4xl font-bold">${esc(question.text)}</h2><div id="options" class="grid gap-3 sm:grid-cols-2 mt-5"></div><p id="explain" class="mt-4 text-lg"></p>`;
+    const mascots = [0, 1].map((i) => participants[Math.floor((i * participants.length) / 2)]?.avatar ?? ['sekar', 'koin'][i]);
+    body.innerHTML = `<h2 class="question ${question.text.length > 90 ? 'is-long' : ''}">${esc(question.text)}</h2>${state === 'open'
+      ? `<div id="clock" class="midway"><div class="dial"><b></b></div>${tideHtml()}<div class="tally"><b data-answered></b>menjawab</div></div>`
+      : `<div class="reveal">${characterSvg(mascots[0], { pose: 'cheer' })}<p id="explain"></p>${characterSvg(mascots[1], { pose: 'cheer', index: 1 })}</div>`}<div id="options" class="answers"></div>`;
     if (state === 'reveal') {
       // Jawaban terakhir bisa masuk tepat sebelum soal ditutup, jadi skor dibaca ulang.
       const fresh = await withBusy(null, () => Promise.all([api.getKey(session.id, question.id), api.listScores(session.id, 'live')]));
@@ -385,32 +397,34 @@
       return;
     }
     renderOptions($('#options'), question, { live: true, disabled: true });
-    $('#options').style.visibility = 'hidden';
+    $('#options').classList.add('is-hidden');
     let heard = '';
-    const fill = $('.timer-fill', body);
-    const digits = $('#clock strong', body);
+    const clock = $('#clock');
+    const digits = $('.dial b', body);
     // Jam laptop host bisa meleset dari server, jadi hitungan dimulai dari saat tombol ditekan.
     const receivedAt = Date.now();
     const fresh = Math.abs(new Date(session.question_started_at) - 3000 - receivedAt) < 120000 && !isDemo ? receivedAt + 3000 : session.question_started_at;
     stopTimer = startTimer({
       startedAt: fresh, limitS: session.time_limit_s, now: Date.now,
       onTick({ phase, secondsLeft, fraction }) {
-        digits.textContent = secondsLeft; fill.style.transform = `scaleX(${fraction})`;
-        fill.classList.toggle('is-low', phase === 'run' && secondsLeft <= 5);
+        digits.textContent = secondsLeft; clock.style.setProperty('--left', fraction);
+        clock.classList.toggle('is-low', phase === 'run' && secondsLeft <= 5);
         const mark = phase === 'run' ? secondsLeft <= 5 && `tick${secondsLeft}` : phase;
         if (mark && mark !== heard) {
           heard = mark;
           sound.play(mark.startsWith('tick') ? 'tick' : mark);
           if (phase === 'over') setTimeout(() => session?.question_index === index && closeQuestion(), GRACE_MS);
         }
-        if (phase !== 'ready') $('#options').style.visibility = '';
+        if (phase !== 'ready' && $('#options').classList.contains('is-hidden')) { $('#options').classList.remove('is-hidden'); $('#options').classList.add('deal'); }
       },
     });
   }
 
   /** Hanya lima besar di layar tayang. Peringkat lainnya dilihat di ponsel masing-masing. */
   function paintPodium(body, rows) {
-    body.innerHTML = `<h2 class="text-3xl font-extrabold text-center">Podium ${getTopic(session.pillar).short}</h2><div class="mt-4">${podiumHtml(rows)}</div>`;
+    body.innerHTML = `<div class="beams" aria-hidden="true"><i></i><i></i></div><h2>Podium ${getTopic(session.pillar).short}</h2>${podiumHtml(rows)}`;
+    const shown = stageKey;
+    setTimeout(() => { if (stageKey === shown) confetti($('#stage'), { shots: 6, pieces: 90 }); }, PODIUM_REVEALS[0] * 1000);
     // Musik diam dulu supaya bunyi pengumuman juara terdengar utuh.
     quietUntil = Date.now() + 7000;
     paintAudio();

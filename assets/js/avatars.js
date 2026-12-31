@@ -1,6 +1,6 @@
 // SEKAR Arena: karakter avatar, digambar sebagai SVG sehingga tidak perlu berkas gambar.
 
-const eyes = (y = 36, gap = 9, r = 2.8) => `<g fill="#14273a"><circle cx="${32 - gap}" cy="${y}" r="${r}"/><circle cx="${32 + gap}" cy="${y}" r="${r}"/></g><g fill="#fff"><circle cx="${33 - gap}" cy="${y - 1}" r=".9"/><circle cx="${33 + gap}" cy="${y - 1}" r=".9"/></g>`;
+const eyes = (y = 36, gap = 9, r = 2.8) => `<g class="ch-eyes"><g fill="#14273a"><circle cx="${32 - gap}" cy="${y}" r="${r}"/><circle cx="${32 + gap}" cy="${y}" r="${r}"/></g><g fill="#fff"><circle cx="${33 - gap}" cy="${y - 1}" r=".9"/><circle cx="${33 + gap}" cy="${y - 1}" r=".9"/></g></g>`;
 const smile = (y = 42, w = 4) => `<path d="M${32 - w} ${y}q${w} ${w + 1} ${w * 2} 0" fill="none" stroke="#14273a" stroke-width="2" stroke-linecap="round"/>`;
 const cheeks = (y = 42, gap = 15) => `<g fill="#f08a8a" opacity=".55"><circle cx="${32 - gap}" cy="${y}" r="3"/><circle cx="${32 + gap}" cy="${y}" r="3"/></g>`;
 const face = (y = 36, gap = 9) => eyes(y, gap) + smile(y + 6) + cheeks(y + 6, gap + 6);
@@ -28,4 +28,23 @@ export const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.len
 export function avatarSvg(id, size = 40) {
   const [, background, body] = Object.hasOwn(DRAWINGS, id) ? DRAWINGS[id] : DRAWINGS.kucing;
   return `<svg class="avatar" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="${background}"/><g transform="translate(5.8 5.8) scale(.82)">${body}</g></svg>`;
+}
+
+// Warna baju tiap karakter, dipilih agar kontras dengan kepalanya.
+const SHIRTS = { kucing: '#0a4f8a', kelinci: '#8b2635', harimau: '#0b6a5c', gajah: '#f2b61f', 'burung-hantu': '#4f90cc', katak: '#8b2635', ayam: '#0a4f8a', kopi: '#f2b61f', edamame: '#51408f', koin: '#8b2635', padi: '#0b6a5c', sekar: '#f2b61f' };
+const LIMBS = { kucing: '#f2a03d', kelinci: '#ffffff', harimau: '#ef8a2b', gajah: '#a4bbd0', 'burung-hantu': '#8d6748', katak: '#5fb05b', ayam: '#ffffff', kopi: '#2a6fb0', edamame: '#74ad3b', koin: '#e0a92b', padi: '#f4cf63', sekar: '#4f90cc' };
+
+/**
+ * Karakter utuh dengan badan, tangan, dan kaki. pose: idle, wave, atau cheer.
+ * `index` hanya menggeser waktu gerak supaya kerumunan tidak bergerak serempak.
+ */
+export function characterSvg(id, { pose = 'idle', index = 0 } = {}) {
+  const key = Object.hasOwn(DRAWINGS, id) ? id : 'kucing';
+  const limb = LIMBS[key];
+  const arm = (side) => {
+    const x = side === 'l' ? 31 : 69;
+    const d = side === 'l' ? -1 : 1;
+    return `<g class="ch-arm ch-arm-${side}"><path d="M${x} 77l${d * 15} 19" stroke="#14273a" stroke-opacity=".25" stroke-width="11.5"/><path d="M${x} 77l${d * 15} 19" stroke="${limb}" stroke-width="9.5"/><path d="M${x} 77l${d * 7} 9" stroke="${SHIRTS[key]}" stroke-width="10.5"/></g>`;
+  };
+  return `<svg class="ch ch-${pose}" style="--i:${index % 9}" viewBox="0 0 100 130" aria-hidden="true"><g class="ch-all"><g fill="${limb}" stroke="#14273a" stroke-opacity=".25"><rect x="36" y="100" width="11" height="22" rx="5"/><rect x="53" y="100" width="11" height="22" rx="5"/></g><g fill="#14273a"><ellipse cx="39.500" cy="122" rx="8.500" ry="5"/><ellipse cx="60.500" cy="122" rx="8.500" ry="5"/></g><path d="M36 66h28q10 14 9 38 0 5-6 5H33q-6 0-6-5-1-24 9-38z" fill="${SHIRTS[key]}"/><g fill="#fff" opacity=".45"><ellipse cx="50" cy="83" rx="3" ry="5"/><ellipse cx="50" cy="97" rx="3" ry="5"/><ellipse cx="43" cy="90" rx="5" ry="3"/><ellipse cx="57" cy="90" rx="5" ry="3"/></g>${arm('l')}${arm('r')}<g class="ch-head"><g transform="translate(18 5) scale(1)">${DRAWINGS[key][2]}</g></g></g></svg>`;
 }

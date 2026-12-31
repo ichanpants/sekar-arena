@@ -1,7 +1,7 @@
 // SEKAR Arena: rekap per pilar, CSV, manifest, dan grafik.
 // Tiap pilar selalu dihitung dan diekspor terpisah. Tidak ada skor gabungan.
 
-import { APP, EVALUATIONS, PILLARS, findQuestion, getPillar, pillarOf } from './data-modules.js?v=b1a3d8f8';
+import { APP, EVALUATIONS, PILLARS, findQuestion, getPillar, pillarOf } from './data-modules.js?v=3be907cc';
 
 const round = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n) ? null : Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d);
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);

@@ -4,10 +4,10 @@
 // Hanya anon/publishable key yang boleh ditulis di sini. Kunci service_role,
 // secret key, dan URL webhook disimpan di Script Properties Apps Script.
 
-import { applyQuestions, DEFAULT_QUESTIONS, DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js?v=b1a3d8f8';
-import { AVATARS } from './avatars.js?v=b1a3d8f8';
-import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js?v=b1a3d8f8';
-import { buildRows, normalize, summarize } from './report-pillars.js?v=b1a3d8f8';
+import { applyQuestions, DEFAULT_QUESTIONS, DEMO_KEYS, testKind, LIVE, PILLARS, getPillar, getQuestions, isMix, pillarOf, testMax, topicPillars } from './data-modules.js?v=3be907cc';
+import { AVATARS } from './avatars.js?v=3be907cc';
+import { GRACE_MS, START_DELAY_MS, buildBoard, gradeTest, isDouble, liveMax, livePoints, nextStreak } from './quiz-engine.js?v=3be907cc';
+import { buildRows, normalize, summarize } from './report-pillars.js?v=3be907cc';
 
 export const CONFIG = {
   supabaseUrl: 'https://vxrcxnkcgmfsgjhdlazp.supabase.co',     // contoh: https://abcd1234.supabase.co
